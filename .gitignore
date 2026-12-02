@@ -1,0 +1,7 @@
+# Generated / local only — never commit the competition input, the kit, secrets or bundles.
+out/
+*.tar.gz
+snapshot.json
+.env
+*.env
+makefun-keypair.json
