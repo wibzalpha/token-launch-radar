@@ -22,6 +22,7 @@
     ratioWinsorLo: 0.001, ratioWinsorHi: 5.0, // per-token ratios winsorized
     shrinkK: 5, // category weight w = n / (n + 5), only when n >= 3
     thinPeers: 5, // 3-4 tokened peers: multiple shrunk, flagged thin
+    extremeMovePct: 50, // |change_7d| >= 50% counts as a data gap (Phase 6 A2)
     fallbackAgeOverride: null // sensitivity test only, never main.ts
   };
 
@@ -434,6 +435,8 @@
       var clamped = chg === null ? null : clamp(chg, params.growthClampLo, params.growthClampHi);
       var growth = chg === null ? 1 : 1 + clamped / params.growthHalfWidth;
       if (chg === null) reasons.push('change-unknown');
+      // A2: a 7-day move of at least 50% counts as a data gap.
+      if (chg !== null && Math.abs(chg) >= params.extremeMovePct) reasons.push('extreme-7d-move');
       var listed = parseDay(q.listed_at);
       var ageDays, ageKnown = listed !== null && asOf !== null;
       if (ageKnown) ageDays = asOf - listed; else ageDays = fallbackAge;

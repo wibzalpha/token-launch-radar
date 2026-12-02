@@ -170,6 +170,18 @@ for (const r of radar.rows) {
   if (!(r[7] <= r[6] && r[6] <= r[8])) badRange++;
 }
 check('range contains the point estimate (low <= implied <= high)', badRange === 0, badRange + ' bad of ' + radar.rows.length);
+// A2 (Phase 6): a 7-day move of at least the extreme threshold must carry the
+// reason, and confidence must follow the reasons count (0 high, 1 medium, 2+ low).
+let badExtreme = 0, badConf = 0;
+const extPct = M.PARAMS.extremeMovePct;
+for (const r of radar.rows) {
+  const n = r[15] ? r[15].split(',').filter(Boolean).length : 0;
+  const expConf = n === 0 ? 'high' : (n === 1 ? 'medium' : 'low');
+  if (r[9] !== expConf) badConf++;
+  if (r[4] !== null && Math.abs(r[4]) >= extPct && !(r[15] || '').includes('extreme-7d-move')) badExtreme++;
+}
+check('extreme 7-day move (>=' + extPct + '%) carries the reason (A2)', badExtreme === 0, badExtreme + ' missing');
+check('confidence follows the reasons count', badConf === 0, badConf + ' bad');
 const dashFiles = readdirSync(join(out1, 'dashboard')).sort();
 let hasHttp = false;
 for (const f of dashFiles) {
@@ -180,7 +192,7 @@ check('no http(s):// in dashboard files', !hasHttp, dashFiles.join(', '));
 const dossier = JSON.parse(readFileSync(join(out1, 'dossier.json'), 'utf8'));
 const textBytes = Buffer.byteLength(dossier.text, 'utf8');
 const cut = dossier.text.includes('[Cut at') || dossier.text.includes('lines not shown');
-check('dossier text <= 61,000 (Phase 5 budget D8, margin >= 4,500 over the cap)', textBytes <= 61000, textBytes + ' bytes, margin ' + (65536 - textBytes));
+check('dossier text <= 62,500 (Phase 6 budget D10, margin >= 3,000 over the cap)', textBytes <= 62500, textBytes + ' bytes, margin ' + (65536 - textBytes));
 check('no file truncated from dossier text ("left out" line)', !cut, cut ? 'TRUNCATED' : 'whole');
 const dossierBytes = statSync(join(out1, 'dossier.json')).size;
 check('dossier.json <= 1.5 MiB', dossierBytes <= 1572864, dossierBytes + ' bytes');

@@ -14,7 +14,7 @@
   function age(v) { return v === null ? 'unknown' : v + 'd'; }
   function badge(c) { return '<span class="badge' + (c === 'low' ? ' low' : '') + '">' + c + '</span>'; }
   // Weakness 2: the Reason column showed raw codes. Map them to plain words.
-  var REASON_WORDS = {'category-fallback': 'global median used', 'thin-peers:3': 'thin peers (3 tokened)', 'thin-peers:4': 'thin peers (4 tokened)', 'age-unknown': 'age unknown', 'age-low-confidence': 'age low-confidence', 'change-unknown': '7-day change unknown'};
+  var REASON_WORDS = {'category-fallback': 'global median used', 'thin-peers:3': 'thin peers (3 tokened)', 'thin-peers:4': 'thin peers (4 tokened)', 'age-unknown': 'age unknown', 'age-low-confidence': 'age low-confidence', 'change-unknown': '7-day change unknown', 'extreme-7d-move': 'big 7-day move'};
   function reason(a) {
     var r = a[15] ? a[15].split(',') : [];
     return r.length ? r.map(function (x) { return REASON_WORDS[x] || x; }).join('; ') : 'no data gaps';
@@ -29,6 +29,7 @@
   // Funnel, computed from the data.
   var c = R.counts, ex = c.excluded;
   $('asof').textContent = R.as_of;
+  $('floor').textContent = fmt(R.floor);
   $('counts').textContent = c.board + ' rows · ' + c.watchlistOnBoard + '/' + c.watchlist + ' watchlist · ' + c.outsideWatchlist + ' outside';
   var funnel = [
     [c.protocols, 'screened'],
@@ -42,11 +43,11 @@
     return '<li><b>' + f[0] + '</b><span>' + f[1] + '</span></li>';
   }).join('');
   $('coverage').textContent = 'Watchlist ' + c.watchlistOnBoard + '/' + c.watchlist + '.';
-  // Weakness 1: half the board rests on the global median, including the top
-  // two rows. Say so on the first screen, computed from the data, not typed.
+  // Weakness 1: half the board rests on the global median. Say so on the first
+  // screen, computed from the data, including how many of the top 10.
   var fb = R.rows.filter(function (a) { return (a[15] || '').indexOf('category-fallback') >= 0; }).length;
-  var top2 = (R.rows[0][15] || '').indexOf('category-fallback') >= 0 && (R.rows[1][15] || '').indexOf('category-fallback') >= 0;
-  $('conf-note').textContent = fb + ' of ' + R.rows.length + ' rows use the global median — fewer than 3 tokened peers in their category' + (top2 ? ' (including the top two)' : '') + ' — so read the range, not just the point value.';
+  var top10fb = R.rows.slice(0, 10).filter(function (a) { return (a[15] || '').indexOf('category-fallback') >= 0; }).length;
+  $('conf-note').textContent = fb + ' of ' + R.rows.length + ' rows use the global median — fewer than 3 tokened peers in their category' + (top10fb ? ' (including ' + top10fb + ' of the top 10)' : '') + ' — so read the range, not just the point value.';
   // Top 10.
   $('top10-list').innerHTML = R.rows.slice(0, 10).map(function (a) {
     return '<button type="button" class="topcard" data-slug="' + a[0] + '"><b>' + esc(a[1]) + '</b>' +
@@ -54,10 +55,11 @@
       '<span class="rng">' + fmt(a[7]) + '–' + fmt(a[8]) + '</span>' + badge(a[9]) +
       '<span class="rng">Effort: ' + esc(a[17]) + '</span></button>';
   }).join('');
-  // Held out.
-  $('heldout-reason').textContent = R.heldOutReason + '.';
+  // Held out. A4: capitalize the reason's first letter for display.
+  function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  $('heldout-reason').textContent = cap(R.heldOutReason) + '.';
   $('heldout-rows').innerHTML = R.heldOut.map(function (h) {
-    return '<tr><td>' + esc(h[1]) + '</td><td>' + esc(h[2]) + '</td><td class="num">' + fmt(h[3]) + '</td><td>' + esc(R.heldOutReason) + '.</td></tr>';
+    return '<tr><td>' + esc(h[1]) + '</td><td>' + esc(h[2]) + '</td><td class="num">' + fmt(h[3]) + '</td><td>' + esc(cap(R.heldOutReason)) + '.</td></tr>';
   }).join('');
   // Hash: #filter=<cat>~<chain>~<conf>~<range>~<q> (one key, plain ASCII,
   // spaces as underscores). #detail=<slug> opens a detail view.
@@ -146,6 +148,16 @@
   }
   // Detail view. prev/next follow the list the reader came from (the filtered
   // list, or the full board when loaded directly).
+  // A3: a peer is plausibly the same project when one of its name words equals
+  // a word of the row's name or slug. A bare substring does not count.
+  function words(s) { return String(s).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(function (w) { return w.length >= 2; }); }
+  function sameProject(a, peerName) {
+    var rw = words(a[1]).concat(words(a[0]));
+    var pw = words(peerName);
+    for (var i = 0; i < pw.length; i++) if (rw.indexOf(pw[i]) >= 0) return true;
+    for (var j = 0; j < rw.length; j++) if (pw.indexOf(rw[j]) >= 0) return true;
+    return false;
+  }
   var DISCLOSURES = {
     'bittensor-dtao': 'Bittensor\u2019s TAO token already trades, but this row still records no token in the snapshot (gecko_id and symbol are both null), so the model scores it on its figures like every other row. The implied value is hypothetical for the row as recorded.',
     'usdd': 'The USDD token already trades, but this row still records no token in the snapshot (gecko_id and symbol are both null), so the model scores it on its figures like every other row. The implied value is hypothetical for the row as recorded.'
@@ -174,9 +186,10 @@
     if (idx < 0) { list = R.rows.slice(); idx = rank - 1; }
     var prev = idx > 0 ? list[idx - 1] : null, next = idx < list.length - 1 ? list[idx + 1] : null;
     var b = R.benchmarks[a[2]];
-    var peers = R.peers[a[2]] || [];
+    var allPeers = R.peers[a[2]] || [];
+    var peers = allPeers.filter(function (p) { return !sameProject(a, p[0]); });
     var peerText = peers.length ? peers.map(function (p) { return esc(p[0]) + ' — mcap ' + fmt(p[1]); }).join('; ') :
-      'No tokened peer in this category records a valid market cap.';
+      (allPeers.length ? 'No tokened peer is shown for this row.' : 'No tokened peer in this category records a valid market cap.');
     var reasons = a[15] ? a[15].split(',') : [];
     el.innerHTML = '<h2>#' + rank + ' ' + esc(a[1]) + '</h2>' +
       '<p class="muted">' + esc(a[2]) + ' · ' + a[18] + ' chain' + (a[18] > 1 ? 's' : '') + ': ' + esc(a[19].join(', ')) + '</p>' +

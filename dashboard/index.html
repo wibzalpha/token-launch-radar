@@ -12,7 +12,7 @@
 <header>
   <h1>Token Launch Radar</h1>
   <p class="promise">Protocols that record no token, ranked by what a token would be worth.</p>
-  <p class="muted">Snapshot <span id="asof"></span> · floor $50M TVL · <span id="counts"></span></p>
+  <p class="muted">Snapshot <span id="asof"></span> · floor <span id="floor"></span> TVL · <span id="counts"></span></p>
 </header>
 <main>
   <section id="funnel" class="card" aria-labelledby="funnel-h">
@@ -86,7 +86,8 @@
     change (clamped −50%…+100%); age uses listed_at against the snapshot date
     (median age when unknown; the 2025-05-20 cohort is a bulk-onboarding date,
     so its age is low-confidence). Confidence: high with no data gaps, medium
-    with one, low with two or more.</p>
+    with one, low with two or more. A 7-day TVL move of at least 50% in either
+    direction counts as a data gap too.</p>
     <p><strong>Farm plans.</strong> Each plan comes from a playbook for the
     protocol's category plus the row's own numbers (chain, TVL, 7-day change,
     age). Every dollar, minute and week figure not from the snapshot is

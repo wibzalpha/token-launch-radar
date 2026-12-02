@@ -51,8 +51,8 @@ await page.click('thead button[data-sort="rank"]'); // back to rank order
 async function rowCount() { return page.$$eval('#rows tr', (rs) => rs.length); }
 await page.selectOption('#cat', 'RWA');
 await page.selectOption('#conf', 'high');
-check('filter RWA + high = 14 rows', (await rowCount()) === 14, (await rowCount()) + ' rows');
-check('result count text says 14 of 178', (await page.textContent('#result-count')).includes('14 of 178'));
+check('filter RWA + high = 12 rows (A2)', (await rowCount()) === 12, (await rowCount()) + ' rows');
+check('result count text says 12 of 178', (await page.textContent('#result-count')).includes('12 of 178'));
 await page.selectOption('#cat', '');
 await page.selectOption('#conf', '');
 await page.fill('#q', 'steakhouse');
@@ -71,7 +71,7 @@ await page.goto(URL + '#filter=RWA~~high');
 await page.waitForSelector('#rows tr');
 check('direct-load filtered URL restores category', (await page.$eval('#cat', (e) => e.value)) === 'RWA');
 check('direct-load filtered URL restores confidence', (await page.$eval('#conf', (e) => e.value)) === 'high');
-check('direct-load filtered URL shows 14 rows', (await rowCount()) === 14);
+check('direct-load filtered URL shows 12 rows', (await rowCount()) === 12);
 
 // Direct-load a detail URL.
 await page.goto(URL + '#detail=usdd');
@@ -97,7 +97,7 @@ await page.click('#rows tr:first-child a');
 await page.waitForFunction(() => !document.querySelector('#detail').hidden);
 await page.click('#detail .nav a[href="#filter=RWA~~high"]');
 await page.waitForTimeout(200);
-check('back to board keeps the RWA+high filter', (await rowCount()) === 14 && (await page.$eval('#cat', (e) => e.value)) === 'RWA');
+check('back to board keeps the RWA+high filter', (await rowCount()) === 12 && (await page.$eval('#cat', (e) => e.value)) === 'RWA');
 
 // Largest (rank 1) and smallest (rank 178) detail pages.
 for (const slug of ['steakhouse-financial', R.rows[177][0]]) {

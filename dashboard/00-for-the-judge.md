@@ -21,8 +21,8 @@ removed by the product screen → 20 held out → 178 ranked. Watchlist 40/40.
 ## Screenshots
 
 1. `1-board.png` — first screen: funnel strip, filters, board rows (Top 10 below the board).
-2. `2-detail.png` — OnRe, rank 8 (highest high-confidence row in top 15 with no disclosure): breakdown, range chart, farm plan.
-3. `3-filtered.png` — confidence high + category RWA: 14 rows.
+2. `2-detail.png` — OnRe, rank 8 (highest high-confidence row in top 15 with no disclosure and no extreme 7-day move): breakdown, range chart, farm plan.
+3. `3-filtered.png` — confidence high + category RWA: 12 rows.
 
 ## Held out
 
