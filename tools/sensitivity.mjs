@@ -4,12 +4,13 @@
 // each variant refits the curve (or perturbs its slope) and re-ranks the same
 // 178 candidates by the new implied value. Usage: node tools/sensitivity.mjs
 import { readFileSync } from 'node:fs';
+import { farmSteps } from './playbooks.mjs';
 
 const snap = JSON.parse(readFileSync('/home/hatch/workspace/makefun-kit/input/snapshot.json', 'utf8'));
 await import(new URL('../dashboard/model.js', import.meta.url));
 const M = globalThis.RadarModel;
 
-const base = M.buildBoard(snap);
+const base = M.buildBoard(snap, { stepsFn: farmSteps });
 const fit = base.radar.fit;
 const candidates = base.radar.rows.map((r) => ({ slug: r[0], tvl: r[3] }));
 function top10(f) {
@@ -24,7 +25,7 @@ console.log('baseline fit: a=' + fit.a.toFixed(4) + ' b=' + fit.b.toFixed(4) + '
 
 // Slope standard error from the OLS residuals (closed form, same tokens).
 // as_of is null here: ageDays is not used by the fit, only tvl and mcap.
-const toks = M.buildTokenTable(snap.protocols, null);
+const toks = M.tokTable(snap.protocols, null);
 const n = toks.length;
 let sx = 0, sy = 0, sxx = 0, sxy = 0;
 for (const t of toks) { const x = Math.log(t.tvl / 1e8), y = Math.log(t.mcap); sx += x; sy += y; sxx += x * x; sxy += x * y; }
@@ -55,4 +56,39 @@ for (const [name, f] of variants) {
   console.log(name + ': overlap ' + overlap + '/10' +
     (entered.length ? '; entered: ' + entered.join(',') : '; entered: none') +
     (left.length ? '; left: ' + left.join(',') : '; left: none'));
+}
+
+// --- Share model (V2-B1): the share does not set the ranking, so sensitivity
+// here is how much the displayed share moves when a coefficient moves by 1 SE
+// (SEs from the audit, tools/v2b-share.mjs output). The base fit is refit live
+// from the board's own share tokens; the perturbed fits only shift one beta.
+const audit = JSON.parse(readFileSync('/home/hatch/workspace/proyek/token-radar-01/v2b-share.json', 'utf8'));
+const se = audit.winnerCoefficients.se;
+const shTok = base.radar.shareTokens.map((st) => ({ tvl: st[0], ageDays: st[1], chg: st[2], nchains: st[3], category: st[4], y: st[5], listed: st[6], slug: st[7] }));
+const liveFit = M.fitShare(shTok, 3);
+console.log('\nshare fit refit live: beta=[' + liveFit.beta.map((x) => x.toFixed(4)).join(', ') + '] (audit [' + audit.winnerCoefficients.beta.map((x) => x.toFixed(4)).join(', ') + '])');
+const bySlug = {};
+for (const st of shTok) bySlug[st.slug] = st;
+function shareDeltas(beta) {
+  const fit = { beta: beta, medY: liveFit.medY, stage: 3 };
+  const ds = [];
+  for (const r of base.radar.rows) {
+    const st = bySlug[r[0]];
+    const s0 = r[17], s1 = M.shareOf(fit, st);
+    ds.push(Math.abs(s1 - s0));
+  }
+  ds.sort((x, y) => x - y);
+  const st0 = bySlug['steakhouse-financial'];
+  return { max: ds[ds.length - 1], med: ds[Math.floor(ds.length / 2)], steak: M.shareOf(fit, st0) };
+}
+const baseSteak = base.radar.rows[0][17];
+console.log('Steakhouse share (base): ' + (baseSteak * 100).toFixed(1) + '%');
+const coefNames = ['intercept', 'years', 'ln TVL', 'growth'];
+for (let i = 0; i < 4; i++) {
+  for (const sign of [1, -1]) {
+    const beta = liveFit.beta.slice();
+    beta[i] += sign * se[i];
+    const d = shareDeltas(beta);
+    console.log(coefNames[i] + ' ' + (sign > 0 ? '+' : '-') + '1 SE: max |Δshare| ' + (d.max * 100).toFixed(1) + 'pp, median ' + (d.med * 100).toFixed(1) + 'pp, Steakhouse ' + (d.steak * 100).toFixed(1) + '%');
+  }
 }

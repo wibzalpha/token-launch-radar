@@ -1,5 +1,4 @@
 <!DOCTYPE html>
-<!-- For the judge: see 00-for-the-judge.md. Fully offline: no network, fonts, images or framework. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -9,120 +8,109 @@
 </head>
 <body>
 <header>
-  <h1>Token Launch Radar</h1>
-  <p class="promise">Protocols that record no token, ranked by what a token would be worth.</p>
-  <p class="muted">Snapshot <span id="asof"></span> · floor <span id="floor"></span> TVL · <span id="counts"></span></p>
+<h1>Token Launch Radar</h1>
+<p class="promise">Protocols that record no token, ranked by what a token would be worth.</p>
+<p class="muted">Snapshot <span id="asof"></span> · floor <span id="floor"></span> TVL · <span id="counts"></span></p>
 </header>
 <main>
-  <section id="funnel" class="card" aria-labelledby="funnel-h">
-    <h2 id="funnel-h">The funnel</h2>
-    <ol id="funnel-list"></ol>
-    <p id="coverage"></p>
-  </section>
-  <section id="proof" class="card" aria-labelledby="proof-h">
-    <h2 id="proof-h">Proof, computed live in this browser</h2>
-    <p class="muted">Refits the size curve from the token data it carries, recomputes every board value, and checks the ledger — nothing below is typed in advance.</p>
-    <ol id="proof-list"></ol>
-  </section>
-  <section class="controls card" aria-label="Filters">
-    <input id="q" type="search" placeholder="Search name or slug" aria-label="Search by name or slug">
-    <select id="cat" aria-label="Category"></select>
-    <select id="chain" aria-label="Chain"></select>
-    <select id="conf" aria-label="Confidence">
-      <option value="">Confidence: any</option><option value="high">high</option>
-      <option value="medium">medium</option><option value="low">low</option>
-    </select>
-    <select id="range" aria-label="Implied value range">
-      <option value="">Value: any</option><option value="ge100">≥ $100M</option>
-      <option value="10-100">$10M–$100M</option><option value="1-10">$1M–$10M</option>
-      <option value="lt1">&lt; $1M</option>
-    </select>
-    <button id="reset" type="button">Reset</button>
-    <p id="result-count" role="status"></p>
-  </section>
-  <section id="detail" class="card detail" hidden aria-live="polite"></section>
-  <p class="legend">★ = on the sealed watchlist. Implied value is hypothetical — what a token would be worth if the record stayed as it is, not a prediction.</p>
-  <p id="conf-note" class="legend"></p>
-  <div class="tablewrap">
-  <table id="board" aria-label="Ranked protocols">
-    <thead><tr>
-      <th><button data-sort="rank" type="button">Rank</button></th>
-      <th><button data-sort="name" type="button">Protocol</button></th>
-      <th><button data-sort="category" type="button">Category</button></th>
-      <th><button data-sort="chains" type="button">Chains</button></th>
-      <th><button data-sort="tvl" type="button">TVL</button></th>
-      <th><button data-sort="implied" type="button">Implied value</button></th>
-      <th><button data-sort="conf" type="button">Confidence</button></th>
-      <th><button data-sort="chg" type="button">7d</button></th>
-      <th><button data-sort="reason" type="button">Reason</button></th>
-    </tr></thead>
-    <tbody id="rows"></tbody>
-  </table>
-  </div>
-  <p id="noshow" class="muted" hidden>No rows match these filters. <button id="reset2" type="button">Reset filters</button></p>
-  <section id="top10" class="card" aria-labelledby="top10-h">
-    <h2 id="top10-h">Top 10</h2>
-    <div id="top10-list" class="strip"></div>
-  </section>
-  <section id="heldout" class="card" aria-labelledby="heldout-h">
-    <h2 id="heldout-h">Held out of the ranking</h2>
-    <p id="heldout-reason"></p>
-    <div class="tablewrap"><table id="heldout-table">
-      <thead><tr><th>Protocol</th><th>Category</th><th>TVL</th><th>Reason</th></tr></thead>
-      <tbody id="heldout-rows"></tbody>
-    </table></div>
-  </section>
-  <section id="evidence" class="card" aria-labelledby="evidence-h">
-    <h2 id="evidence-h">How the model was chosen</h2>
-    <p>Each candidate was tested out of sample two ways: leave-one-out (fit on the other 127 tokens, predict the held one) and walk-forward (fit on earlier-listed tokens, test on later ones). A term was kept only if it lowered the error in both.</p>
-    <div class="tablewrap"><table id="evidence-table">
-      <thead><tr><th>Model</th><th>Leave-one-out</th><th>Walk-forward</th></tr></thead>
-      <tbody id="evidence-loo"></tbody>
-    </table></div>
-    <p id="evidence-note" class="muted"></p>
-    <div class="tablewrap"><table id="coverage-table">
-      <thead><tr><th>Printed interval</th><th>Stated</th><th>Leave-one-out</th><th>Later-listed tokens</th></tr></thead>
-      <tbody id="evidence-cov"></tbody>
-    </table></div>
-  </section>
-  <section id="method" class="card" aria-labelledby="method-h">
-    <h2 id="method-h">Methodology</h2>
-    <p><strong>Filter.</strong> A protocol is ranked only if it records no token
-    (no gecko_id and no symbol) and passes the product screen: category not
-    Bridge, Canonical Bridge, Liquid Staking, Liquid Restaking, Restaked BTC or
-    CEX; name with no version marker and no whole word wrapped, staked or
-    staking; name not beginning with an exchange name. Candidates above the
-    $50M floor not on the sealed watchlist are held out, not valued.</p>
-    <p><strong>Valuation.</strong> Implied value comes from a size curve
-    fitted to the 128 distinct tokens that trade: ln(implied) = a + b ×
-    ln(TVL/$100M) by ordinary least squares (a, b refitted live on this
-    page). The slope is below 1, so a bigger TVL earns a smaller share of
-    it. The range is the central 50% of the leave-one-out residuals; the
-    range chart is log-scale. 7-day growth and age do not enter the value:
-    each was tested as an added term and neither lowered held-out error, so
-    both are shown as context. Confidence: high with no data gaps, medium
-    with one, low with two or more; a 7-day move of at least 50% counts as
-    a data gap. Age uses listed_at against the snapshot date (the 2025-05-20
-    cohort is a bulk-onboarding date, so its age is low-confidence).</p>
-    <p><strong>Farm plans.</strong> Each plan comes from a playbook for the
-    protocol's category plus the row's own numbers (chain, TVL, 7-day change,
-    age). Every dollar, minute and week figure not from the snapshot is
-    labelled (assumption). Fee ranges are typical per-transaction figures,
-    not measurements. The fee budget counts the transactions a
-    reader really needs (assumption): a token approval, the action itself,
-    and one exit for any position the plan opens.</p>
-    <p><strong>Limits.</strong> The snapshot has no fees, no per-chain TVL, no
-    parentProtocol, no audits and no TVL history beyond the 7-day change. The
-    plans state what the snapshot does not say rather than inventing it.
-    Implied value is this entry's own hypothetical claim, not a prediction
-    of whether or when a token is issued, and no return is expected
-    or promised.</p>
-    <p><strong>Not financial advice.</strong> Verify the protocol's official URL
-    yourself before connecting a wallet; beware phishing links and lookalike sites.</p>
-  </section>
+<section id="funnel" class="card" aria-labelledby="funnel-h">
+<h2 id="funnel-h">The funnel</h2>
+<ol id="funnel-list"></ol>
+<p id="coverage"></p>
+</section>
+<section id="evidence" class="card" aria-labelledby="evidence-h">
+<h2 id="evidence-h">Evidence, computed live in this browser</h2>
+<p class="muted">Every number below is refitted here from the data the page carries.</p>
+<p id="proof-line"></p>
+<div class="evgrid">
+<div>
+<h3>Value ladder</h3>
+<div class="tablewrap"><table>
+<thead><tr><th>Model</th><th>Leave-one-out</th><th>Walk-forward</th></tr></thead>
+<tbody id="evidence-loo"></tbody>
+</table></div>
+</div>
+<div>
+<h3>Share ladder</h3>
+<div class="tablewrap"><table>
+<thead><tr><th>Model</th><th>CV</th><th>WF</th><th>Sign</th><th>Verdict</th></tr></thead>
+<tbody id="evidence-share"></tbody>
+</table></div>
+</div>
+<div>
+<h3>Printed range: stated vs actual</h3>
+<div class="tablewrap"><table>
+<thead><tr><th>Interval</th><th>Stated</th><th>LOO</th><th>Later-listed</th></tr></thead>
+<tbody id="evidence-cov"></tbody>
+</table></div>
+</div>
+</div>
+<p id="evidence-note" class="muted"></p>
+<p id="share-note" class="muted"></p>
+<p class="muted">The range is the central 50% of the leave-one-out residuals. A category split looked material (IQR 1.34) but its group intervals did not validate walk-forward (33% and 20% on 3 and 5 rows), so the pooled range stays.</p>
+</section>
+<section class="controls card" aria-label="Filters">
+<input id="q" type="search" placeholder="Search name or slug" aria-label="Search by name or slug">
+<select id="cat" aria-label="Category"></select>
+<select id="chain" aria-label="Chain"></select>
+<select id="data" aria-label="Data check">
+<option value="">Data check: any</option><option value="complete">complete</option>
+<option value="age missing">age missing</option><option value="age low-confidence">age low-confidence</option>
+<option value="7-day change missing">7-day change missing</option><option value="big 7-day move">big 7-day move</option>
+</select>
+<select id="range" aria-label="Implied value range">
+<option value="">Value: any</option><option value="ge100">≥ $100M</option>
+<option value="10-100">$10M–$100M</option><option value="1-10">$1M–$10M</option>
+<option value="lt1">&lt; $1M</option>
+</select>
+<button id="reset" type="button">Reset</button>
+<p id="result-count" role="status"></p>
+</section>
+<section id="detail" class="card detail" hidden aria-live="polite"></section>
+<div class="tablewrap">
+<table id="board" aria-label="Ranked protocols">
+<thead><tr>
+<th><button data-sort="rank" type="button">Rank</button></th>
+<th><button data-sort="name" type="button">Protocol</button></th>
+<th><button data-sort="category" type="button">Category</button></th>
+<th><button data-sort="chains" type="button">Chains</button></th>
+<th><button data-sort="tvl" type="button">TVL</button></th>
+<th><button data-sort="implied" type="button">Implied value</button></th>
+<th><button data-sort="share" type="button">Share</button></th>
+<th><button data-sort="chg" type="button">7d</button></th>
+<th><button data-sort="data" type="button">Data check</button></th>
+</tr></thead>
+<tbody id="rows"></tbody>
+</table>
+</div>
+<p id="noshow" class="muted" hidden>No rows match these filters. <button id="reset2" type="button">Reset filters</button></p>
+<p class="legend">★ = sealed watchlist. Implied value is hypothetical — what a token would be worth if the record stayed as it is, not a prediction. Share = the share of comparable protocols that already record a token, not a launch probability. Data check: which snapshot figures are missing or extreme.</p>
+<p id="conf-note" class="legend"></p>
+<section id="top10" class="card" aria-labelledby="top10-h">
+<h2 id="top10-h">Top 10</h2>
+<div id="top10-list" class="strip"></div>
+</section>
+<section id="heldout" class="card" aria-labelledby="heldout-h">
+<h2 id="heldout-h">Held out of the ranking</h2>
+<p id="heldout-reason"></p>
+<div class="tablewrap"><table id="heldout-table">
+<thead><tr><th>Protocol</th><th>Category</th><th>TVL</th><th>Reason</th></tr></thead>
+<tbody id="heldout-rows"></tbody>
+</table></div>
+</section>
+<section id="method" class="card" aria-labelledby="method-h">
+<h2 id="method-h">Methodology</h2>
+<p><strong>Filter.</strong> A protocol is ranked only if it records no token (no gecko_id and no symbol) and passes the product screen: category not Bridge, Canonical Bridge, Liquid Staking, Liquid Restaking, Restaked BTC or CEX; name with no version marker and no whole word wrapped, staked or staking; name not beginning with an exchange name. Candidates above the $50M floor not on the sealed watchlist are held out, not valued.</p>
+<p><strong>Valuation.</strong> Implied value comes from a size curve fitted to the 128 distinct tokens that trade: ln(implied) = a + b × ln(TVL/$100M) by ordinary least squares (refitted live on this page). The slope is below 1, so a bigger TVL earns a smaller share of it. The range is the central 50% of the leave-one-out residuals; the range chart is log-scale. 7-day growth and age do not enter the value — each was tested and neither lowered held-out error — so both are shown as context. The range carries the uncertainty; there is no confidence word next to it.</p>
+<p><strong>Share.</strong> The share column is a second model: a logistic regression on the 442 protocols the product screen leaves in, predicting whether a protocol records a token from years listed, ln TVL and 7-day growth (refitted live; see the share ladder). It answers a different question from the value: the share of comparable protocols that already record a token. Age and growth enter the ranking only through this share — they predict token presence, not token value. The share does NOT multiply into the implied value. The rules say the board "does not predict whether or when a token is issued", and the share is a cross-sectional prevalence, not a launch probability, so value × share would be neither the value if a token launches nor an expected value. The product is shown in each detail view, not used.</p>
+<p><strong>Data check.</strong> Each row carries a data-check label instead of a confidence word: complete, or the data gaps it has (age missing, age low-confidence, 7-day change missing, big 7-day move). Age uses listed_at against the snapshot date (the 2025-05-20 cohort is a bulk-onboarding date, so its age is low-confidence; for the share model those rows take the median years). A 7-day move of at least 50% counts as a data gap.</p>
+<p><strong>Farm plans.</strong> Each plan comes from a playbook for the protocol's category plus the row's own numbers (chain, TVL, 7-day change, age). The playbooks live in tools/playbooks.mjs, called by main.ts; the page reads the finished steps from data.js. Every dollar, minute and week figure not from the snapshot is labelled (assumption). Fee ranges are typical per-transaction figures, not measurements. The fee budget counts the transactions a reader really needs (assumption): a token approval, the action itself, and one exit for any position the plan opens.</p>
+<p><strong>Limits.</strong> The snapshot has no fees, no per-chain TVL, no parentProtocol, no audits and no TVL history beyond the 7-day change. The plans state what the snapshot does not say rather than inventing it. The share is read from a cross-section, not a hazard: older protocols are more likely to record a token partly because tokens bring tracking and attention, and listed_at is a tracking date, not a launch date. Implied value is this entry's own hypothetical claim, not a prediction of whether or when a token is issued, and no return is expected or promised.</p>
+<p><strong>Not financial advice.</strong> Verify the protocol's official URL yourself before connecting a wallet; beware phishing links and lookalike sites.</p>
+</section>
 </main>
 <footer class="muted">
-  <p>Implied values are in whole US dollars.</p>
+<p>Implied values are in whole US dollars.</p>
 </footer>
 <script src="../data.js"></script>
 <script src="model.js"></script>

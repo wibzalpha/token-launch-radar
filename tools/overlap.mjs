@@ -5,11 +5,10 @@
 // count how many of the 8 steps differ; neighbours must differ in >= 3 steps
 // (not just a name swap). Dev only. Usage: node tools/overlap.mjs
 import { readFileSync } from 'node:fs';
+import { familyOf } from './playbooks.mjs';
 
 const dataJs = readFileSync('/tmp/token-radar-check/out1/data.js', 'utf8');
 const R = JSON.parse(dataJs.replace(/^window\.RADAR=/, '').replace(/;\s*$/, ''));
-await import(new URL('../dashboard/model.js', import.meta.url));
-const M = globalThis.RadarModel;
 
 function words(text) {
   return new Set(text.toLowerCase().replace(/[^a-z0-9$%.\s-]/g, ' ').split(/\s+/).filter(Boolean));
@@ -21,7 +20,7 @@ function jaccard(a, b) {
 }
 
 const rows = R.rows.map((a) => ({
-  slug: a[0], name: a[1], category: a[2], family: M.familyOf(a[2]), steps: a[13]
+  slug: a[0], name: a[1], category: a[2], family: familyOf(a[2]), steps: a[13]
 }));
 const byFam = {};
 for (const r of rows) { (byFam[r.family] = byFam[r.family] || []).push(r); }

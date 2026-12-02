@@ -106,6 +106,7 @@ check('watchlist coverage 40/40', covered === 40, covered + '/40');
 check('at least 60 rows outside watchlist', outside >= 60, String(outside));
 
 // 4a2. Fee budget (A1/A5) and liquidity caveat (A2) in every plan.
+import { FEE_TX, familyOf } from './playbooks.mjs';
 await import(join(repo, 'dashboard', 'model.js'));
 const M = globalThis.RadarModel;
 const catBySlug = {};
@@ -113,9 +114,9 @@ for (const p of snapshot.protocols) catBySlug[p.slug] = p.category;
 let badFee = 0, badCaveat = 0;
 for (const r of rows) {
   const s1 = r.farm_steps[0], s6 = r.farm_steps[5];
-  // A5: the expected count and parts come from the model's own FEE_TX table
+  // A5: the expected count and parts come from the playbooks' own FEE_TX table
   // (approvals + actions + one exit per position opened, per family).
-  const exp = M.FEE_TX[M.familyOf(catBySlug[r.slug])];
+  const exp = FEE_TX[familyOf(catBySlug[r.slug])];
   const fm = s6.match(/Fee budget \(assumption\): (?:tier [ABC] on [^,]+|the fee tier of [^,]+, so the highest tier is used), \$([\d.]+)[–-]\$([\d.]+) per transaction, (\d+) transactions \(([^)]*)\), \$([\d.]+)[–-]\$([\d.]+) total\./);
   if (!s6.includes('Fee budget (assumption)') || !fm || +fm[3] !== exp.n || fm[4] !== exp.parts ||
     Math.abs(+fm[5] - +fm[1] * exp.n) > 0.005 || Math.abs(+fm[6] - +fm[2] * exp.n) > 0.005) badFee++;
@@ -171,18 +172,22 @@ for (const r of radar.rows) {
 }
 check('range contains the point estimate (low <= implied <= high)', badRange === 0, badRange + ' bad of ' + radar.rows.length);
 // A2 (Phase 6): a 7-day move of at least the extreme threshold must carry the
-// reason, and confidence must follow the reasons count (0 high, 1 medium, 2+ low).
-// Row layout (v2): reasons are field 12.
-let badExtreme = 0, badConf = 0;
+// reason. V2-B1: the data-check label (field 9) must follow the reasons
+// (field 12) through the model's DATA_WORDS, or be 'complete' with no reasons;
+// there is no confidence word any more. Row layout (v2): reasons are field 12.
+const DATA_WORDS = { 'age-unknown': 'age missing', 'age-low-confidence': 'age low-confidence', 'change-unknown': '7-day change missing', 'extreme-7d-move': 'big 7-day move' };
+let badExtreme = 0, badLabel = 0, badShare = 0;
 const extPct = M.PARAMS.extremeMovePct;
 for (const r of radar.rows) {
-  const n = r[12] ? r[12].split(',').filter(Boolean).length : 0;
-  const expConf = n === 0 ? 'high' : (n === 1 ? 'medium' : 'low');
-  if (r[9] !== expConf) badConf++;
+  const rs = r[12] ? r[12].split(',').filter(Boolean) : [];
+  const expLabel = rs.length ? rs.map((x) => DATA_WORDS[x] || x).join(' + ') : 'complete';
+  if (r[9] !== expLabel) badLabel++;
   if (r[4] !== null && Math.abs(r[4]) >= extPct && !(r[12] || '').includes('extreme-7d-move')) badExtreme++;
+  if (!(typeof r[17] === 'number' && r[17] > 0 && r[17] < 1)) badShare++;
 }
 check('extreme 7-day move (>=' + extPct + '%) carries the reason (A2)', badExtreme === 0, badExtreme + ' missing');
-check('confidence follows the reasons count', badConf === 0, badConf + ' bad');
+check('data-check label follows the reasons (V2-B1, no confidence word)', badLabel === 0, badLabel + ' bad');
+check('share in (0,1) on every row', badShare === 0, badShare + ' bad');
 // V2 model: the size curve fit is present and sane (slope below 1, 128 tokens),
 // the live proof numbers beat the flat baseline, and the printed range is honest.
 const fit = radar.fit, loo = radar.loo, wf = radar.wfCov;
@@ -191,6 +196,15 @@ check('size-curve slope below 1 (sublinear)', fit && fit.b > 0 && fit.b < 1, fit
 check('size curve beats the flat median (LOO m2 < m1)', loo && loo.m2 < loo.m1, loo ? `m2=${loo.m2.toFixed(2)} m1=${loo.m1.toFixed(2)}` : 'missing');
 check('printed 50% range covers 40-60% of later-listed tokens', wf && wf.cov50 >= 0.4 && wf.cov50 <= 0.6, wf ? (wf.cov50 * 100).toFixed(1) + '%' : 'missing');
 check('fit tokens carried for the live refit (128 rows)', Array.isArray(radar.fitTokens) && radar.fitTokens.length === 128, String((radar.fitTokens || []).length));
+// V2-B1 share model: the S3 logistic fit matches the audit (tools/v2b-share.mjs)
+// within 0.01, the share population is 442, and the carried ladder crowns S3.
+const sf = radar.shareFit, sl = radar.shareLadder;
+const expBeta = [-0.8325, 0.6834, 0.2191, -1.5265];
+const betaOk = sf && Array.isArray(sf.beta) && sf.beta.length === 4 && sf.beta.every((b, i) => Math.abs(b - expBeta[i]) < 0.01) && Math.abs(sf.medY - 1.59) < 0.01 && sf.stage === 3;
+check('share fit matches the audit (beta, median years, stage 3)', betaOk, sf ? 'beta=[' + sf.beta.map((b) => b.toFixed(2)).join(',') + '] medY=' + sf.medY.toFixed(2) : 'missing');
+check('share population carried for the live refit (442 rows)', Array.isArray(radar.shareTokens) && radar.shareTokens.length === 442, String((radar.shareTokens || []).length));
+const ladderOk = sl && sl.winner === 3 && Array.isArray(sl.rows) && sl.rows.length === 6 && sl.rows[3].verdict === 'kept' && sl.rows[4].verdict === 'dropped' && sl.rows[5].verdict === 'not reached';
+check('share ladder crowns S3 (kept), drops S4, S5 not reached', ladderOk, sl ? 'winner=S' + sl.winner : 'missing');
 const dashFiles = readdirSync(join(out1, 'dashboard')).sort();
 let hasHttp = false;
 for (const f of dashFiles) {
@@ -201,7 +215,7 @@ check('no http(s):// in dashboard files', !hasHttp, dashFiles.join(', '));
 const dossier = JSON.parse(readFileSync(join(out1, 'dossier.json'), 'utf8'));
 const textBytes = Buffer.byteLength(dossier.text, 'utf8');
 const cut = dossier.text.includes('[Cut at') || dossier.text.includes('lines not shown');
-check('dossier text <= 63,500 (Phase V2-A budget D14, margin >= 2,000 over the cap)', textBytes <= 63500, textBytes + ' bytes, margin ' + (65536 - textBytes));
+check('dossier text <= 64,000 (Phase V2-B1 budget D16, margin >= 1,500 over the cap)', textBytes <= 64000, textBytes + ' bytes, margin ' + (65536 - textBytes));
 check('no file truncated from dossier text ("left out" line)', !cut, cut ? 'TRUNCATED' : 'whole');
 const dossierBytes = statSync(join(out1, 'dossier.json')).size;
 check('dossier.json <= 1.5 MiB', dossierBytes <= 1572864, dossierBytes + ' bytes');

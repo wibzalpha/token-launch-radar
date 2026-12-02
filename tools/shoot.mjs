@@ -1,13 +1,14 @@
 // tools/shoot.mjs — takes the 3 dossier screenshots from a built /output dir.
-// 1-board.png: first screen (funnel, live proof, filters, board rows; Top 10
-//   sits below the board), 1440x1200 so the proof and at least 8 ranked rows show.
-// 2-detail.png: detail of Veda, rank 3 — the highest-ranked row with
-//   confidence "high" in the top 15 and no disclosure (A3 rule: a detail
+// 1-board.png: first screen (funnel, live proof, evidence ladders, filters,
+//   board rows; Top 10 sits below the board), 1440x1200 so the ladders and at
+//   least 8 ranked rows show.
+// 2-detail.png: detail of Veda, rank 3 — the highest-ranked row with data
+//   check "complete" in the top 15 and no disclosure (V2-B1 rule: a detail
 //   screenshot must not feature a row whose disclosure says its token already
 //   trades). Captured at 1440x1200 so the breakdown, range chart and first
 //   farm steps show; long side 1440, short side 1200 — inside the gate
 //   (long <= 1440, short >= 800).
-// 3-filtered.png: confidence = high plus category RWA (12 rows), 1440x1200;
+// 3-filtered.png: data check = complete plus category RWA (12 rows), 1440x1200;
 //   the Top 10 strip is hidden while a filter is active (A2).
 // Gate: 3-4 images, each <= 512 KiB, whole PNG/JPEG, long side <= 1440, short >= 800;
 // target 300-350 KB each. Dev only. Usage: node tools/shoot.mjs <output-dir>
@@ -36,7 +37,7 @@ await page.waitForTimeout(200);
 await page.screenshot({ path: join(shots, '2-detail.png') });
 
 await page.setViewportSize({ width: 1440, height: 1200 });
-await page.goto(page_url + '#filter=RWA~~high');
+await page.goto(page_url + '#filter=RWA~~complete');
 await page.waitForSelector('#rows tr');
 await page.evaluate(() => window.scrollTo(0, 0));
 await page.waitForTimeout(200);

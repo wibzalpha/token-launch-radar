@@ -13,6 +13,7 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { farmSteps } from './tools/playbooks.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 
@@ -50,7 +51,7 @@ if (!RadarModel || typeof RadarModel.buildBoard !== 'function') {
   process.exit(2);
 }
 
-const { rows, radar, stats } = RadarModel.buildBoard(snapshot);
+const { rows, radar, stats } = RadarModel.buildBoard(snapshot, { stepsFn: farmSteps });
 
 // Internal validation mirroring the gate, before anything is written.
 function fail(msg) {
@@ -128,7 +129,7 @@ for (const name of shots) {
 writeOut(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
 
 process.stdout.write(
-  `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${rows.length} rows scored (${outside} outside the watchlist, ${radar.counts.screenedTokened} tokened set aside, ${radar.counts.heldOut} held out)\n` +
+  `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${rows.length} rows scored (${outside} outside the watchlist, ${radar.counts.tokSet} tokened set aside, ${radar.counts.heldOut} held out)\n` +
     `token radar: top implied value ${stats.topImplied}, fallback age ${stats.fallbackAge} days\n` +
     `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')}, ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
 );

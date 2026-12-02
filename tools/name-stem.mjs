@@ -8,13 +8,14 @@
 // tokened protocol and the stem, so a human can judge whether each catch looks like
 // a real derivative. Dev only. Usage: node tools/name-stem.mjs
 import { readFileSync } from 'node:fs';
+import { farmSteps } from './playbooks.mjs';
 
 const snap = JSON.parse(readFileSync('/home/hatch/workspace/makefun-kit/input/snapshot.json', 'utf8'));
 await import(new URL('../dashboard/model.js', import.meta.url));
 const M = globalThis.RadarModel;
 
 const watch = new Set(snap.watchlist);
-const board = M.buildBoard(snap).rows; // 178 ranked rows
+const board = M.buildBoard(snap, { stepsFn: farmSteps }).rows; // 178 ranked rows
 const bySlug = {};
 for (const p of snap.protocols) bySlug[p.slug] = p;
 
@@ -33,7 +34,7 @@ function stemsOf(p) {
 }
 function normName(s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
 
-const tokened = snap.protocols.filter((p) => !M.recordsNoToken(p));
+const tokened = snap.protocols.filter((p) => !M.noToken(p));
 const stemIndex = []; // {stem, sep, proto}
 for (const p of tokened) {
   for (const s of stemsOf(p)) {

@@ -38,7 +38,7 @@ check('top 10 strip has 10 cards', (await page.$$('.topcard')).length === 10);
 check('first top card is Steakhouse Financial', (await page.textContent('.topcard b')).includes('Steakhouse'));
 
 // Sort every column: click each header button, check the rows are ordered by that key.
-const sortKeys = ['rank', 'name', 'category', 'chains', 'tvl', 'implied', 'conf', 'chg', 'reason'];
+const sortKeys = ['rank', 'name', 'category', 'chains', 'tvl', 'implied', 'share', 'chg', 'data'];
 for (const k of sortKeys) {
   await page.click('thead button[data-sort="' + k + '"]');
   await page.waitForTimeout(80);
@@ -50,11 +50,11 @@ await page.click('thead button[data-sort="rank"]'); // back to rank order
 // Filter combinations.
 async function rowCount() { return page.$$eval('#rows tr', (rs) => rs.length); }
 await page.selectOption('#cat', 'RWA');
-await page.selectOption('#conf', 'high');
-check('filter RWA + high = 12 rows (A2)', (await rowCount()) === 12, (await rowCount()) + ' rows');
+await page.selectOption('#data', 'complete');
+check('filter RWA + data complete = 12 rows', (await rowCount()) === 12, (await rowCount()) + ' rows');
 check('result count text says 12 of 178', (await page.textContent('#result-count')).includes('12 of 178'));
 await page.selectOption('#cat', '');
-await page.selectOption('#conf', '');
+await page.selectOption('#data', '');
 await page.fill('#q', 'steakhouse');
 await page.waitForTimeout(400);
 check('search steakhouse = 1 row', (await rowCount()) === 1, (await rowCount()) + ' rows');
@@ -67,10 +67,10 @@ check('chain Solana matches data', (await rowCount()) === solanaCount, (await ro
 await page.click('#reset');
 
 // Direct-load a filtered URL: hash state must restore.
-await page.goto(URL + '#filter=RWA~~high');
+await page.goto(URL + '#filter=RWA~~complete');
 await page.waitForSelector('#rows tr');
 check('direct-load filtered URL restores category', (await page.$eval('#cat', (e) => e.value)) === 'RWA');
-check('direct-load filtered URL restores confidence', (await page.$eval('#conf', (e) => e.value)) === 'high');
+check('direct-load filtered URL restores data check', (await page.$eval('#data', (e) => e.value)) === 'complete');
 check('direct-load filtered URL shows 12 rows', (await rowCount()) === 12);
 
 // Direct-load a detail URL.
@@ -83,7 +83,7 @@ check('detail USDD shows disclosure', detailText.includes('USDD token already tr
 check('detail USDD shows range chart svg', (await page.$$('#detail svg')).length === 1);
 check('detail USDD shows farm plan steps', (await page.$$('#detail ol.plan li')).length === 8);
 check('detail USDD shows tokened peers', detailText.includes('Comparable tokened peers'));
-// Prev/next from the filtered list (RWA + high): usdd is not in that list, so prev/next
+// Prev/next from the filtered list (RWA + complete): usdd is not in that list, so prev/next
 // fall back to the full board: previous is Veda (#3), next is Nonce Capital (#5).
 const nav = await page.$eval('#detail .nav', (e) => e.textContent);
 check('detail nav has previous (Veda) and next (Nonce Capital)', nav.includes('Veda') && nav.includes('Nonce Capital'), nav.replace(/\s+/g, ' ').slice(0, 90));
@@ -91,13 +91,13 @@ await page.click('#detail .nav a[href="#detail=nonce-capital"]');
 await page.waitForFunction(() => document.querySelector('#detail h2').textContent.includes('Nonce Capital'));
 check('next link opens Nonce Capital detail', true);
 // Back to board keeps the filters: go back to the filtered URL, then open a detail.
-await page.goto(URL + '#filter=RWA~~high');
+await page.goto(URL + '#filter=RWA~~complete');
 await page.waitForSelector('#rows tr');
 await page.click('#rows tr:first-child a');
 await page.waitForFunction(() => !document.querySelector('#detail').hidden);
-await page.click('#detail .nav a[href="#filter=RWA~~high"]');
+await page.click('#detail .nav a[href="#filter=RWA~~complete"]');
 await page.waitForTimeout(200);
-check('back to board keeps the RWA+high filter', (await rowCount()) === 12 && (await page.$eval('#cat', (e) => e.value)) === 'RWA');
+check('back to board keeps the RWA+complete filter', (await rowCount()) === 12 && (await page.$eval('#cat', (e) => e.value)) === 'RWA');
 
 // Largest (rank 1) and smallest (rank 178) detail pages.
 for (const slug of ['steakhouse-financial', R.rows[177][0]]) {

@@ -22,7 +22,7 @@ function parseDay(s) { if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(
 // --- per-token ratios (same as buildBenchmarks) ---
 const byToken = {};
 for (const p of snap.protocols) {
-  if (M.recordsNoToken(p)) continue; // benchmarks come from TOKENED protocols only
+  if (M.noToken(p)) continue; // benchmarks come from TOKENED protocols only
   const key = p.gecko_id !== null ? 'g:' + p.gecko_id : 's:' + p.symbol;
   let t = byToken[key];
   if (!t) t = byToken[key] = { mcaps: [], maxTvl: 0, category: p.category };
@@ -76,8 +76,8 @@ const asOf = parseDay(snap.as_of), floor = snap.floor_usd;
 const watchlist = {}; for (const s of snap.watchlist) watchlist[s] = 1;
 const candidates = [], held = [];
 for (const p of snap.protocols) {
-  if (!M.recordsNoToken(p)) continue;
-  if (M.productExcluded(p)) continue;
+  if (!M.noToken(p)) continue;
+  if (M.prodExcl(p)) continue;
   if (M.heldOut(p, floor, watchlist)) held.push(p); else candidates.push(p);
 }
 const knownAges = candidates.map((p) => parseDay(p.listed_at)).filter((d) => d !== null).map((d) => asOf - d);
