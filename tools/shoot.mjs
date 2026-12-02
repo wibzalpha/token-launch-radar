@@ -1,10 +1,14 @@
 // tools/shoot.mjs — takes the 3 dossier screenshots from a built /output dir.
-// 1-board.png: first screen (funnel, Top 10, first board rows), 1440x900.
-// 2-detail.png: detail of Bittensor dTAO, rank 6 — the highest-ranked row with
-//   confidence "high" in the top 15 (chosen by data). Captured taller than the
-//   viewport (1440x1200) so the breakdown, range chart and first farm steps show;
-//   long side 1440, short side 1200 — inside the gate (long <= 1440, short >= 800).
-// 3-filtered.png: confidence = high plus category RWA (14 rows), 1440x900.
+// 1-board.png: first screen (funnel strip, filters, board rows; Top 10 sits
+//   below the board), 1440x1200 so at least 8 ranked rows show.
+// 2-detail.png: detail of OnRe, rank 8 — the highest-ranked row with
+//   confidence "high" in the top 15 and no disclosure (A3 rule: a detail
+//   screenshot must not feature a row whose disclosure says its token already
+//   trades). Captured at 1440x1200 so the breakdown, range chart and first
+//   farm steps show; long side 1440, short side 1200 — inside the gate
+//   (long <= 1440, short >= 800).
+// 3-filtered.png: confidence = high plus category RWA (14 rows), 1440x1200;
+//   the Top 10 strip is hidden while a filter is active (A2).
 // Gate: 3-4 images, each <= 512 KiB, whole PNG/JPEG, long side <= 1440, short >= 800;
 // target 300-350 KB each. Dev only. Usage: node tools/shoot.mjs <output-dir>
 import { chromium } from 'playwright';
@@ -16,7 +20,7 @@ const shots = process.argv[3] || '/home/hatch/workspace/token-radar/screenshots'
 const page_url = 'file://' + join(out, 'dashboard', 'index.html');
 
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const page = await browser.newPage({ viewport: { width: 1440, height: 1200 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 
@@ -25,14 +29,13 @@ await page.waitForSelector('#rows tr');
 await page.evaluate(() => window.scrollTo(0, 0));
 await page.screenshot({ path: join(shots, '1-board.png') });
 
-await page.setViewportSize({ width: 1440, height: 1200 });
-await page.goto(page_url + '#detail=bittensor-dtao');
+await page.goto(page_url + '#detail=onre');
 await page.waitForFunction(() => !document.querySelector('#detail').hidden);
 await page.evaluate(() => document.querySelector('#detail').scrollIntoView());
 await page.waitForTimeout(200);
 await page.screenshot({ path: join(shots, '2-detail.png') });
 
-await page.setViewportSize({ width: 1440, height: 900 });
+await page.setViewportSize({ width: 1440, height: 1200 });
 await page.goto(page_url + '#filter=RWA~~high');
 await page.waitForSelector('#rows tr');
 await page.evaluate(() => window.scrollTo(0, 0));

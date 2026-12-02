@@ -4,14 +4,13 @@
 // always come from the same code. One global: globalThis.RadarModel. No network,
 // no clock, no randomness. Every number comes from the snapshot passed to
 // buildBoard().
-// Implied value (RULES.txt) = "what a token would be worth if the protocol's
-// record stayed as it is" — the entry's own hypothetical claim, whole US dollars.
-// It does not predict whether or when a token is issued.
+// Implied value = "what a token would be worth if the protocol's record stayed
+// as it is" — the entry's own hypothetical claim, whole US dollars. It does not
+// predict whether or when a token is issued.
 //   implied = TVL x categoryMultiple x growthFactor x ageFactor
 // categoryMultiple = median mcap/TVL of the category's tokened peers (one ratio
 // per distinct token, winsorized, shrunk toward the global median when thin).
-// "Records no token" = gecko_id AND symbol both null. D3 revised: rows above the
-// floor not on the sealed watchlist are HELD OUT, not valued — see heldOut().
+// "Records no token" = gecko_id AND symbol both null.
 (function () {
   'use strict';
 
@@ -111,8 +110,7 @@
       c.push(ratio);
     }
     var g = sortedNums(globalRatios);
-    // Comparable tokened peers per category (context only, never fed to the
-    // valuation): the 5 largest by median mcap, [name, mcap].
+    // Comparable tokened peers per category (context only, never fed to the valuation).
     var peerList = [];
     for (var k2 = 0; k2 < keys.length; k2++) {
       var tk = byToken[keys[k2]];
@@ -135,25 +133,20 @@
     return out;
   }
 
-  // ---- Farm plan playbooks v2 (Phase 3) ----
+  // ---- Farm plan playbooks ----
   // Every figure NOT from the snapshot is labelled "(assumption)". Snapshot figures
   // used: name, category, chains, tvl_usd, change_7d, listed_at, as_of. No points
-  // program, launch date, token name or promise of a future token is ever written:
-  // the snapshot records none of those. Each plan has
-  // 8 steps: start chain, capital tier, three concrete actions, monitoring, risks,
-  // mistakes + why now. Wording variants come from a deterministic seed of the slug,
-  // so two rows in one family differ by chain, capital tier, numbers and wording.
-  // Steps 1, 2 and 6 each carry a figure from the row itself, so neighbours
-  // still differ in at least three steps.
-  // Fee tiers (Phase 4, A1): the same CHAIN_TIERS ordering in three tiers with a
-  // stated fee range per transaction — typical figures, not measurements.
+  // program, launch date, token name or promise of a future token is ever written.
+  // Each plan has 8 steps: start chain, capital tier, three actions, monitoring,
+  // risks, mistakes + why now. Wording variants come from a deterministic seed of
+  // the slug. Steps 1, 2, 6 and 7 each carry a figure from the row itself, so
+  // neighbours differ in at least four steps.
   function seedOf(slug) {
     var h = 0;
     for (var i = 0; i < slug.length; i++) h = (h * 31 + slug.charCodeAt(i)) >>> 0;
     return h;
   }
-  // Display name: the snapshot calls the BNB chain "Binance", which reads like
-  // the exchange; the display name keeps the value but removes the ambiguity.
+  // Display name: the snapshot calls the BNB chain "Binance", which reads like the exchange.
   var CHAIN_DISPLAY = { 'Binance': 'Binance (BNB Chain)' };
   function showChain(c) { return CHAIN_DISPLAY[c] || c; }
   // Fee-tier table, cheapest first: generic ordering by typical transaction fee
@@ -176,8 +169,7 @@
     return { chain: sorted[0] || 'Ethereum', why: 'none of its chains is in the fee-tier table, so the first chain alphabetically is used (assumption)', byTier: false };
   }
   // Fee tier: A = first 10 of CHAIN_TIERS, B = next 10, C = the rest. A chain
-  // outside the table gets tier C (most expensive, conservative); the plan says
-  // the tier is unknown. Ranges are typical per-transaction fees, assumption.
+  // outside the table gets tier C; the plan says the tier is unknown.
   var FEE_TIERS = { A: [0.01, 0.10], B: [0.10, 1.00], C: [1.00, 10.00] };
   function feeTierOf(chain) {
     var i = CHAIN_TIERS.indexOf(chain);
@@ -190,17 +182,26 @@
     if (n < 1) return '$' + n.toFixed(2);
     return '$' + (Math.round(n * 100) / 100);
   }
-  // Capital tier by board rank (assumption): a bigger row justifies a larger
-  // test position; a smaller row gets a smaller one.
+  // A5: transactions a reader really needs (assumption): a token approval before
+  // a deposit, supply or swap; the action itself; and one exit per position opened.
+  // Where the exit is already one of the plan's actions, it is counted once.
+  var FEE_TX = {
+    lend: { n: 5, parts: '1 approval, 1 deposit, 1 borrow, 1 repay, 1 withdrawal' },
+    trade: { n: 5, parts: '2 approvals, 1 swap, 1 liquidity deposit, 1 exit' },
+    vault: { n: 3, parts: '1 approval, 1 deposit, 1 withdrawal' },
+    mint: { n: 3, parts: '1 approval, 1 mint, 1 redemption' },
+    chain: { n: 4, parts: '1 approval, 1 bridge, 1 action, 1 bridge back' },
+    pay: { n: 4, parts: '1 approval, 2 payments, 1 close' }
+  };
+  // Capital tier by board rank (assumption).
   function capitalTier(rank) {
     if (rank <= 20) return { range: '$500–$2,000', first: '$500' };
     if (rank <= 60) return { range: '$200–$500', first: '$200' };
     if (rank <= 120) return { range: '$100–$300', first: '$100' };
     return { range: '$50–$150', first: '$50' };
   }
-  // One playbook per family: three concrete actions in order (each with its
-  // on-chain footprint), how often to check, what to watch, the main risks and
-  // the mistakes to avoid. 'label' is the word used in the risks step.
+  // One playbook per family: three actions in order (each with its on-chain
+  // footprint), how often to check, what to watch, the main risks and mistakes.
   var PLAYBOOKS = {
     lend: {
       label: 'lending', mins: 30, freq: 'weekly',
@@ -319,8 +320,7 @@
       (row.listed === '2025-05-20' ? ' — this date is a bulk-onboarding date for a cohort of protocols, so the age is low-confidence' : ''));
     return parts.join('; ') + '.';
   }
-  // Two wordings of the same honest closing (no launch date, no points program):
-  // same meaning, different words, so the sentence is not identical boilerplate.
+  // Two wordings of the same honest closing, so it is not identical boilerplate.
   var CLOSINGS = [
     'No launch date or points program is recorded in the snapshot, so none is claimed here.',
     'The snapshot records no launch date and no points program, so none is claimed here.'
@@ -335,37 +335,38 @@
     var weeks = 4 + ((seed >>> 2) % 3) * 2; // 4, 6 or 8 weeks (>>> keeps the seed unsigned)
     var more = row.chains.length > 1 ? ', which also runs on ' + (row.chains.length - 1) + ' more chain' + (row.chains.length > 2 ? 's' : '') : '';
     var steps = [];
-    // A2: when the fee tier chose the chain, say the snapshot lists chain names
-    // but no per-chain TVL, so the reader must check liquidity depth and genuine
-    // activity on that chain before using it.
+    // A2: when the fee tier chose the chain, say the snapshot has no per-chain
+    // TVL, so the reader must check liquidity depth and genuine activity.
     var caveat = sc.byTier ? ' The snapshot lists chain names but no per-chain TVL: check liquidity depth and genuine activity on this chain before using it.' : '';
     steps.push('Start with ' + row.name + ' on ' + showChain(sc.chain) + more + ': ' + sc.why + '.' + caveat + ' Set aside about ' + setup + ' minutes for the first setup (assumption). ' + fam.none);
     steps.push('Assumed test capital: ' + cap.range + ' (assumption, not a fact from the data) for a protocol holding ' + fmtUsd(row.tvl) + ' in TVL (snapshot figure). ' + fam.hold[v]);
-    // A1: count the transactions this plan creates, from the footprint lines:
-    // a footprint starting with "no new transaction" creates none; the rest one.
-    var txCount = 0;
+    // A5: the transaction count comes from the family table FEE_TX (approvals
+    // + actions + one exit per position opened), not from the footprint lines.
+    var tx = FEE_TX[familyOf(row.category)];
     for (var a = 0; a < fam.actions.length; a++) {
       steps.push(fam.actions[a][0].replace('{first}', cap.first) + ' (Footprint: ' + fam.actions[a][1] + '.)');
-      if (fam.actions[a][1].toLowerCase().indexOf('no new transaction') !== 0) txCount++;
     }
     var ft = feeTierOf(sc.chain);
     var feeLine = ft.known
-      ? 'Fee budget (assumption): tier ' + ft.tier + ' on ' + showChain(sc.chain) + ', ' + fmtFee(ft.lo) + '–' + fmtFee(ft.hi) + ' per transaction, ' + txCount + ' transaction' + (txCount > 1 ? 's' : '') + ', ' + fmtFee(ft.lo * txCount) + '–' + fmtFee(ft.hi * txCount) + ' total.'
-      : 'Fee budget (assumption): the fee tier of ' + showChain(sc.chain) + ' is not in the table, so the highest tier is used, ' + fmtFee(ft.lo) + '–' + fmtFee(ft.hi) + ' per transaction, ' + txCount + ' transaction' + (txCount > 1 ? 's' : '') + ', ' + fmtFee(ft.lo * txCount) + '–' + fmtFee(ft.hi * txCount) + ' total.';
+      ? 'Fee budget (assumption): tier ' + ft.tier + ' on ' + showChain(sc.chain) + ', ' + fmtFee(ft.lo) + '–' + fmtFee(ft.hi) + ' per transaction, ' + tx.n + ' transactions (' + tx.parts + '), ' + fmtFee(ft.lo * tx.n) + '–' + fmtFee(ft.hi * tx.n) + ' total.'
+      : 'Fee budget (assumption): the fee tier of ' + showChain(sc.chain) + ' is not in the table, so the highest tier is used, ' + fmtFee(ft.lo) + '–' + fmtFee(ft.hi) + ' per transaction, ' + tx.n + ' transactions (' + tx.parts + '), ' + fmtFee(ft.lo * tx.n) + '–' + fmtFee(ft.hi * tx.n) + ' total.';
     steps.push((v === 0 ? 'Check the position ' : 'Review the position ') + fam.freq + ': about ' + fam.mins +
       ' minutes per week for ' + weeks + ' weeks (assumption). Watch ' + fam.watch + '. ' +
       (row.chg === null ? 'The snapshot does not report a 7-day TVL change, so watch for any new movement.' :
         'The 7-day TVL change was ' + (row.chg >= 0 ? '+' : '') + row.chg.toFixed(1) + '% (snapshot figure), so look for a reversal or a continuation.') +
       ' ' + fam.tail + ' ' + feeLine);
-    steps.push('Main risks for a ' + fam.label + ' protocol: ' + fam.risks + '. ' + fam.unknown);
+    // Weakness 3: same-family plans shared step 7 word for word. Append a
+    // row-specific sizing sentence from the row's own TVL and 7-day change.
+    var sizeNote = row.chg === null
+      ? ' TVL ' + fmtUsd(row.tvl) + ', no 7-day change in the snapshot: keep the test position small (assumption).'
+      : ' TVL ' + fmtUsd(row.tvl) + ', 7-day change ' + (row.chg >= 0 ? '+' : '') + row.chg.toFixed(1) + '% (snapshot figure): keep the test position small (assumption).';
+    steps.push('Main risks for a ' + fam.label + ' protocol: ' + fam.risks + '. ' + fam.unknown + sizeNote);
     steps.push('Mistakes to avoid: ' + fam.mistakes + '. Why now: ' + whyNow(row, asOf) + ' ' + CLOSINGS[v]);
     return { steps: steps, effort: fam.mins + ' min/week × ' + weeks + ' weeks' };
   }
 
   // Held-out rule (D3 revised): a candidate that passes the product screen, is at
-  // or above the TVL floor, and is NOT on the sealed watchlist is held out, not
-  // valued. The snapshot shows no reason, so the honest reading is that the
-  // watchlist leaves it out for a reason the snapshot does not show.
+  // or above the TVL floor and NOT on the sealed watchlist is held out, not valued.
   var HELD_OUT_REASON = 'the sealed watchlist leaves this protocol out for a reason the snapshot does not show (likely a product of a protocol that has a token); held out of the ranking, not valued';
   function heldOut(p, floor, watchlist) {
     return recordsNoToken(p) && productExcluded(p) === null && p.tvl_usd >= floor && !watchlist[p.slug];
@@ -383,8 +384,8 @@
     var bench = buildBenchmarks(protocols, params);
 
     // Board candidates: records no token, minus wrapped/staked/bridge/CEX/receipt
-    // products. Then the held-out split (D3 revised): above-floor candidates not on
-    // the sealed watchlist are held out entirely, not valued.
+    // products. Then the held-out split: above-floor candidates not on the sealed
+    // watchlist are held out entirely, not valued.
     var candidates = [], held = [], excluded = { category: 0, word: 0, exchange: 0, version: 0 };
     var screenedTokened = 0;
     for (var i = 0; i < protocols.length; i++) {
@@ -427,8 +428,7 @@
         multiple = bench.global.median; lowM = bench.global.p25; highM = bench.global.p75;
         catFallback = true; reasons.push('category-fallback');
       }
-      // Invariant: the range must contain the point estimate. The shrunk multiple
-      // can fall outside the raw quartiles, so clamp the range to contain it.
+      // Invariant: the range must contain the point estimate, so clamp it.
       lowM = Math.min(lowM, multiple); highM = Math.max(highM, multiple);
       var chg = (typeof q.change_7d === 'number') ? q.change_7d : null;
       var clamped = chg === null ? null : clamp(chg, params.growthClampLo, params.growthClampHi);
@@ -505,5 +505,5 @@
     };
   }
 
-  globalThis.RadarModel = { PARAMS: DEFAULTS, buildBoard: buildBoard, fmtUsd: fmtUsd, productExcluded: productExcluded, recordsNoToken: recordsNoToken, familyOf: familyOf, heldOut: heldOut, HELD_OUT_REASON: HELD_OUT_REASON };
+  globalThis.RadarModel = { PARAMS: DEFAULTS, buildBoard: buildBoard, fmtUsd: fmtUsd, FEE_TX: FEE_TX, productExcluded: productExcluded, recordsNoToken: recordsNoToken, familyOf: familyOf, heldOut: heldOut, HELD_OUT_REASON: HELD_OUT_REASON };
 })();

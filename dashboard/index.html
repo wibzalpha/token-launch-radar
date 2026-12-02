@@ -20,10 +20,6 @@
     <ol id="funnel-list"></ol>
     <p id="coverage"></p>
   </section>
-  <section id="top10" class="card" aria-labelledby="top10-h">
-    <h2 id="top10-h">Top 10</h2>
-    <div id="top10-list" class="strip"></div>
-  </section>
   <section class="controls card" aria-label="Filters">
     <input id="q" type="search" placeholder="Search name or slug" aria-label="Search by name or slug">
     <select id="cat" aria-label="Category"></select>
@@ -41,8 +37,10 @@
     <p id="result-count" role="status"></p>
   </section>
   <section id="detail" class="card detail" hidden aria-live="polite"></section>
+  <p class="legend">★ = on the sealed watchlist. Implied value is a hypothetical USD figure — what a token would be worth if the protocol's record stayed as it is, not a prediction.</p>
+  <p id="conf-note" class="legend"></p>
   <div class="tablewrap">
-  <table id="board">
+  <table id="board" aria-label="Ranked protocols">
     <thead><tr>
       <th><button data-sort="rank" type="button">Rank</button></th>
       <th><button data-sort="name" type="button">Protocol</button></th>
@@ -58,6 +56,10 @@
   </table>
   </div>
   <p id="noshow" class="muted" hidden>No rows match these filters. <button id="reset2" type="button">Reset filters</button></p>
+  <section id="top10" class="card" aria-labelledby="top10-h">
+    <h2 id="top10-h">Top 10</h2>
+    <div id="top10-list" class="strip"></div>
+  </section>
   <section id="heldout" class="card" aria-labelledby="heldout-h">
     <h2 id="heldout-h">Held out of the ranking</h2>
     <p id="heldout-reason"></p>
@@ -78,7 +80,9 @@
     growth factor × age factor. The multiple is the median mcap/TVL ratio of
     the category's tokened peers (one ratio per distinct token, valid market
     caps only, winsorized 0.001–5.0); fewer than 3 tokened peers means the
-    global median, clamped to the category p25–p75. Growth uses the 7-day TVL
+    global median. The range is the category's p25–p75 (the global p25–p75
+    on fallback), widened if needed to contain the point estimate. The range
+    chart uses a logarithmic scale. Growth uses the 7-day TVL
     change (clamped −50%…+100%); age uses listed_at against the snapshot date
     (median age when unknown; the 2025-05-20 cohort is a bulk-onboarding date,
     so its age is low-confidence). Confidence: high with no data gaps, medium
@@ -87,7 +91,10 @@
     protocol's category plus the row's own numbers (chain, TVL, 7-day change,
     age). Every dollar, minute and week figure not from the snapshot is
     labelled (assumption). Fee ranges are typical per-transaction figures by
-    chain fee tier, not measurements.</p>
+    chain fee tier, not measurements. The fee budget counts the transactions a
+    reader really needs (assumption): a token approval before a deposit,
+    supply or swap, the action itself, and one exit for any position the plan
+    opens.</p>
     <p><strong>Limits.</strong> The snapshot has no fees, no per-chain TVL, no
     parentProtocol, no audits and no TVL history beyond the 7-day change. The
     plans state what the snapshot does not say rather than inventing it.

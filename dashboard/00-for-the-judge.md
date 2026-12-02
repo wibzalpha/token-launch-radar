@@ -20,9 +20,8 @@ removed by the product screen → 20 held out → 178 ranked. Watchlist 40/40.
 
 ## Screenshots
 
-1. `1-board.png` — first screen: funnel, Top 10, board rows.
-2. `2-detail.png` — Bittensor dTAO, rank 6 (highest high-confidence row in
-   top 15): breakdown, range chart, farm plan.
+1. `1-board.png` — first screen: funnel strip, filters, board rows (Top 10 below the board).
+2. `2-detail.png` — OnRe, rank 8 (highest high-confidence row in top 15 with no disclosure): breakdown, range chart, farm plan.
 3. `3-filtered.png` — confidence high + category RWA: 14 rows.
 
 ## Held out
@@ -37,5 +36,4 @@ The snapshot has no fees, per-chain TVL, parentProtocol, audits, or TVL history
 beyond 7d. Fee/capital/time figures are assumptions. Implied value is this
 entry's own hypothetical claim, not a prediction of whether or when a token is
 issued. Two detail views (bittensor-dtao, usdd) disclose the token already
-trades while the row records none, so the value is hypothetical for the row as
-recorded; the disclosures never feed the valuation.
+trades while the row records none; the disclosures never feed the valuation.

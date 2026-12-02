@@ -105,24 +105,24 @@ const outside = rows.filter((r) => !watch.has(r.slug)).length;
 check('watchlist coverage 40/40', covered === 40, covered + '/40');
 check('at least 60 rows outside watchlist', outside >= 60, String(outside));
 
-// 4a2. Fee budget (A1) and liquidity caveat (A2) in every plan.
+// 4a2. Fee budget (A1/A5) and liquidity caveat (A2) in every plan.
+await import(join(repo, 'dashboard', 'model.js'));
+const M = globalThis.RadarModel;
+const catBySlug = {};
+for (const p of snapshot.protocols) catBySlug[p.slug] = p.category;
 let badFee = 0, badCaveat = 0;
 for (const r of rows) {
   const s1 = r.farm_steps[0], s6 = r.farm_steps[5];
-  // Count transactions from the footprint lines (steps 3-5): a footprint starting
-  // with "no new transaction" creates none; the rest create one.
-  let tx = 0;
-  for (let k = 2; k <= 4; k++) {
-    const m = r.farm_steps[k].match(/\(Footprint: ([^)]*)\)/);
-    if (m && !m[1].toLowerCase().startsWith('no new transaction')) tx++;
-  }
-  const fm = s6.match(/Fee budget \(assumption\): (?:tier [ABC] on [^,]+|the fee tier of [^,]+, so the highest tier is used), \$([\d.]+)[–-]\$([\d.]+) per transaction, (\d+) transactions?, \$([\d.]+)[–-]\$([\d.]+) total\./);
-  if (!s6.includes('Fee budget (assumption)') || !fm || +fm[3] !== tx ||
-    Math.abs(+fm[4] - +fm[1] * tx) > 0.005 || Math.abs(+fm[5] - +fm[2] * tx) > 0.005) badFee++;
+  // A5: the expected count and parts come from the model's own FEE_TX table
+  // (approvals + actions + one exit per position opened, per family).
+  const exp = M.FEE_TX[M.familyOf(catBySlug[r.slug])];
+  const fm = s6.match(/Fee budget \(assumption\): (?:tier [ABC] on [^,]+|the fee tier of [^,]+, so the highest tier is used), \$([\d.]+)[–-]\$([\d.]+) per transaction, (\d+) transactions \(([^)]*)\), \$([\d.]+)[–-]\$([\d.]+) total\./);
+  if (!s6.includes('Fee budget (assumption)') || !fm || +fm[3] !== exp.n || fm[4] !== exp.parts ||
+    Math.abs(+fm[5] - +fm[1] * exp.n) > 0.005 || Math.abs(+fm[6] - +fm[2] * exp.n) > 0.005) badFee++;
   // A2: wherever the fee tier chose the chain, the step must carry the caveat.
   if (s1.includes('cheapest-fee chain among its') && !s1.includes('no per-chain TVL')) badCaveat++;
 }
-check('fee budget in every plan (tier x count, labelled assumption)', badFee === 0, badFee + ' bad');
+check('fee budget in every plan (A5: approvals + actions + exit, labelled assumption)', badFee === 0, badFee + ' bad');
 check('liquidity caveat wherever the fee tier chose the chain', badCaveat === 0, badCaveat + ' missing');
 const dataJs = readFileSync(join(out1, 'data.js'), 'utf8');
 // records no token, passes the product screen, at or above the floor, not on the
@@ -180,7 +180,7 @@ check('no http(s):// in dashboard files', !hasHttp, dashFiles.join(', '));
 const dossier = JSON.parse(readFileSync(join(out1, 'dossier.json'), 'utf8'));
 const textBytes = Buffer.byteLength(dossier.text, 'utf8');
 const cut = dossier.text.includes('[Cut at') || dossier.text.includes('lines not shown');
-check('dossier text <= 58,500 (Phase 4 budget, margin >= 7,036 over the cap)', textBytes <= 58500, textBytes + ' bytes, margin ' + (65536 - textBytes));
+check('dossier text <= 61,000 (Phase 5 budget D8, margin >= 4,500 over the cap)', textBytes <= 61000, textBytes + ' bytes, margin ' + (65536 - textBytes));
 check('no file truncated from dossier text ("left out" line)', !cut, cut ? 'TRUNCATED' : 'whole');
 const dossierBytes = statSync(join(out1, 'dossier.json')).size;
 check('dossier.json <= 1.5 MiB', dossierBytes <= 1572864, dossierBytes + ' bytes');
