@@ -61,7 +61,7 @@ check('search steakhouse = 1 row', (await rowCount()) === 1, (await rowCount()) 
 await page.click('#reset');
 await page.waitForTimeout(200);
 check('reset restores 178 rows', (await rowCount()) === 178);
-const solanaCount = R.rows.filter((a) => a[19].includes('Solana')).length;
+const solanaCount = R.rows.filter((a) => a[16].includes('Solana')).length;
 await page.selectOption('#chain', 'Solana');
 check('chain Solana matches data', (await rowCount()) === solanaCount, (await rowCount()) + ' vs ' + solanaCount);
 await page.click('#reset');
@@ -78,18 +78,18 @@ await page.goto(URL + '#detail=usdd');
 await page.waitForFunction(() => !document.querySelector('#detail').hidden);
 const detailText = await page.$eval('#detail', (e) => e.textContent);
 check('detail USDD shows rank 4', detailText.includes('#4 USDD'));
-check('detail USDD shows implied $210M', detailText.includes('$210M'));
+check('detail USDD shows implied $55M', detailText.includes('$55M'));
 check('detail USDD shows disclosure', detailText.includes('USDD token already trades') && detailText.includes('hypothetical for the row as recorded'));
 check('detail USDD shows range chart svg', (await page.$$('#detail svg')).length === 1);
 check('detail USDD shows farm plan steps', (await page.$$('#detail ol.plan li')).length === 8);
 check('detail USDD shows tokened peers', detailText.includes('Comparable tokened peers'));
 // Prev/next from the filtered list (RWA + high): usdd is not in that list, so prev/next
-// fall back to the full board: previous is Veda (#3), next is Upshift (#5).
+// fall back to the full board: previous is Veda (#3), next is Nonce Capital (#5).
 const nav = await page.$eval('#detail .nav', (e) => e.textContent);
-check('detail nav has previous (Veda) and next (Upshift)', nav.includes('Veda') && nav.includes('Upshift'), nav.replace(/\s+/g, ' ').slice(0, 90));
-await page.click('#detail .nav a[href="#detail=upshift"]');
-await page.waitForFunction(() => document.querySelector('#detail h2').textContent.includes('Upshift'));
-check('next link opens Upshift detail', true);
+check('detail nav has previous (Veda) and next (Nonce Capital)', nav.includes('Veda') && nav.includes('Nonce Capital'), nav.replace(/\s+/g, ' ').slice(0, 90));
+await page.click('#detail .nav a[href="#detail=nonce-capital"]');
+await page.waitForFunction(() => document.querySelector('#detail h2').textContent.includes('Nonce Capital'));
+check('next link opens Nonce Capital detail', true);
 // Back to board keeps the filters: go back to the filtered URL, then open a detail.
 await page.goto(URL + '#filter=RWA~~high');
 await page.waitForSelector('#rows tr');

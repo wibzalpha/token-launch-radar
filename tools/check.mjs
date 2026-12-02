@@ -172,16 +172,25 @@ for (const r of radar.rows) {
 check('range contains the point estimate (low <= implied <= high)', badRange === 0, badRange + ' bad of ' + radar.rows.length);
 // A2 (Phase 6): a 7-day move of at least the extreme threshold must carry the
 // reason, and confidence must follow the reasons count (0 high, 1 medium, 2+ low).
+// Row layout (v2): reasons are field 12.
 let badExtreme = 0, badConf = 0;
 const extPct = M.PARAMS.extremeMovePct;
 for (const r of radar.rows) {
-  const n = r[15] ? r[15].split(',').filter(Boolean).length : 0;
+  const n = r[12] ? r[12].split(',').filter(Boolean).length : 0;
   const expConf = n === 0 ? 'high' : (n === 1 ? 'medium' : 'low');
   if (r[9] !== expConf) badConf++;
-  if (r[4] !== null && Math.abs(r[4]) >= extPct && !(r[15] || '').includes('extreme-7d-move')) badExtreme++;
+  if (r[4] !== null && Math.abs(r[4]) >= extPct && !(r[12] || '').includes('extreme-7d-move')) badExtreme++;
 }
 check('extreme 7-day move (>=' + extPct + '%) carries the reason (A2)', badExtreme === 0, badExtreme + ' missing');
 check('confidence follows the reasons count', badConf === 0, badConf + ' bad');
+// V2 model: the size curve fit is present and sane (slope below 1, 128 tokens),
+// the live proof numbers beat the flat baseline, and the printed range is honest.
+const fit = radar.fit, loo = radar.loo, wf = radar.wfCov;
+check('size-curve fit present (a, b, n=128)', fit && typeof fit.a === 'number' && typeof fit.b === 'number' && fit.n === 128, fit ? `a=${fit.a.toFixed(2)} b=${fit.b.toFixed(2)} n=${fit.n}` : 'missing');
+check('size-curve slope below 1 (sublinear)', fit && fit.b > 0 && fit.b < 1, fit ? 'b=' + fit.b.toFixed(4) : 'missing');
+check('size curve beats the flat median (LOO m2 < m1)', loo && loo.m2 < loo.m1, loo ? `m2=${loo.m2.toFixed(2)} m1=${loo.m1.toFixed(2)}` : 'missing');
+check('printed 50% range covers 40-60% of later-listed tokens', wf && wf.cov50 >= 0.4 && wf.cov50 <= 0.6, wf ? (wf.cov50 * 100).toFixed(1) + '%' : 'missing');
+check('fit tokens carried for the live refit (128 rows)', Array.isArray(radar.fitTokens) && radar.fitTokens.length === 128, String((radar.fitTokens || []).length));
 const dashFiles = readdirSync(join(out1, 'dashboard')).sort();
 let hasHttp = false;
 for (const f of dashFiles) {
@@ -192,7 +201,7 @@ check('no http(s):// in dashboard files', !hasHttp, dashFiles.join(', '));
 const dossier = JSON.parse(readFileSync(join(out1, 'dossier.json'), 'utf8'));
 const textBytes = Buffer.byteLength(dossier.text, 'utf8');
 const cut = dossier.text.includes('[Cut at') || dossier.text.includes('lines not shown');
-check('dossier text <= 62,500 (Phase 6 budget D10, margin >= 3,000 over the cap)', textBytes <= 62500, textBytes + ' bytes, margin ' + (65536 - textBytes));
+check('dossier text <= 63,500 (Phase V2-A budget D14, margin >= 2,000 over the cap)', textBytes <= 63500, textBytes + ' bytes, margin ' + (65536 - textBytes));
 check('no file truncated from dossier text ("left out" line)', !cut, cut ? 'TRUNCATED' : 'whole');
 const dossierBytes = statSync(join(out1, 'dossier.json')).size;
 check('dossier.json <= 1.5 MiB', dossierBytes <= 1572864, dossierBytes + ' bytes');

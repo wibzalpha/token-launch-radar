@@ -46,20 +46,36 @@ for (let i = 0; i < 5; i++) {
 }
 check('1-board first 5 rows (name, TVL, implied) match data.js', rowsOk);
 check('1-board header counts match data.js', (await page.textContent('#counts')).includes('178 rows'));
+// --- Proof section (C3): live refit, recompute, rank order, watchlist, ledger.
+const proofText = await page.$eval('#proof-list', (e) => e.textContent);
+check('proof: board values reproduced 178/178', proofText.includes('178/178'));
+check('proof: ranks run 1..178 and values never rise', proofText.includes('yes') && proofText.includes('ranks run 1..178'));
+check('proof: watchlist covered 40/40', proofText.includes('watchlist covered 40/40'));
+check('proof: ledger 758', proofText.includes('758'));
+check('proof: held-out error size curve vs flat median', proofText.includes('×3.40') && proofText.includes('×5.07'));
+const evRows = await page.$$eval('#evidence-loo tr', (rs) => rs.map((r) => r.textContent));
+check('evidence table: 7 models, M2 size curve is the winner', evRows.length === 7 && evRows.some((t) => t.includes('M2 size curve')) && (await page.$eval('#evidence-loo tr.winner', (e) => e.textContent)).includes('M2'));
+const covRows = await page.$$eval('#evidence-cov tr', (rs) => rs.map((r) => r.textContent));
+check('coverage table: 50% and 80% intervals shown', covRows.length === 2 && covRows[0].includes('50%') && covRows[1].includes('80%'));
 
-// --- 2-detail.png: onre detail (the screenshot row, A5 rule).
-await page.goto(URL + '#detail=onre');
+// --- 2-detail.png: veda detail (the screenshot row, A5 rule: highest top-15,
+// confidence high, no disclosure, no extreme 7-day move).
+await page.goto(URL + '#detail=veda');
 await page.waitForFunction(() => !document.querySelector('#detail').hidden);
-const d = bySlug['onre'];
+const d = bySlug['veda'];
 const dt = await page.$eval('#detail', (e) => e.textContent);
-check('2-detail rank + name', dt.includes('#8 OnRe'));
+check('2-detail rank + name', dt.includes('#3 Veda'));
 check('2-detail TVL', dt.includes(fmt(d[3])), fmt(d[3]));
 check('2-detail implied + range', dt.includes(fmt(d[6])) && dt.includes(fmt(d[7])) && dt.includes(fmt(d[8])));
-check('2-detail multiple + growth + age factors', dt.includes(String(d[11])) && dt.includes(String(d[12])) && dt.includes(String(d[13])));
-check('2-detail farm plan first step matches data.js', dt.includes(d[16][0].slice(0, 60)));
-check('2-detail board.json implied agrees with data.js', boardBySlug['onre'].implied_value_usd === d[6]);
+check('2-detail size curve (slope + intercept + ratio)', dt.includes(R.fit.b.toFixed(2)) && dt.includes(R.fit.a.toFixed(2)) && dt.includes(String(d[11])));
+check('2-detail growth and age shown as context, not value terms', dt.includes('context') && dt.includes('not priced in'));
+check('2-detail farm plan first step matches data.js', dt.includes(d[13][0].slice(0, 60)));
+check('2-detail board.json implied agrees with data.js', boardBySlug['veda'].implied_value_usd === d[6]);
 // A3: OnRe's detail must not list "Re" as a comparable peer (same-project check).
-check('2-detail OnRe peer list omits "Re" (A3)', !dt.includes('Re — mcap'), dt.includes('Re — mcap') ? 'Re still listed' : 'Re omitted');
+await page.goto(URL + '#detail=onre');
+await page.waitForFunction(() => !document.querySelector('#detail').hidden);
+const onreText = await page.$eval('#detail', (e) => e.textContent);
+check('OnRe peer list omits "Re" (A3)', !onreText.includes('Re — mcap'), onreText.includes('Re — mcap') ? 'Re still listed' : 'Re omitted');
 
 // --- 3-filtered.png: RWA + high, 12 rows (A2 moved Anemoy and thBill to medium).
 await page.goto(URL + '#filter=RWA~~high');
@@ -75,8 +91,7 @@ const c = R.counts;
 const excludedTotal = c.excluded.category + c.excluded.word + c.excluded.exchange + c.excluded.version;
 check('judge note: 178 protocols', judge.includes(R.rows.length + ' protocols'));
 check('judge note: snapshot as_of', judge.includes(R.as_of));
-check('judge note: global median', judge.includes('global ' + R.globalMultiple));
-check('judge note: fallback age', judge.includes('median ' + R.fallbackAge + 'd'));
+check('judge note: size-curve slope b = 0.52', judge.includes('b = 0.52') && Math.abs(R.fit.b - 0.52) < 0.01);
 check('judge note: funnel numbers', [c.protocols, c.screenedTokened, c.protocols - c.screenedTokened, excludedTotal, c.heldOut, c.board].every((n) => judge.includes(String(n))) && judge.includes('Watchlist 40/40'));
 const rwaHighCount = R.rows.filter((a) => a[2] === 'RWA' && a[9] === 'high').length;
 check('judge note: filtered row count', judge.includes('RWA: ' + rwaHighCount + ' rows'), rwaHighCount + ' rows');
@@ -85,14 +100,15 @@ const disclosures = ['bittensor-dtao', 'usdd'];
 let detailRow = null;
 for (let i = 0; i < 15; i++) {
   const a = R.rows[i];
-  if (a[9] === 'high' && !disclosures.includes(a[0]) && !(a[15] || '').includes('extreme-7d-move')) { detailRow = a; break; }
+  if (a[9] === 'high' && !disclosures.includes(a[0]) && !(a[12] || '').includes('extreme-7d-move')) { detailRow = a; break; }
 }
 check('judge note: detail row matches the A5 rule', detailRow !== null && judge.includes(detailRow[1] + ', rank ' + (R.rows.indexOf(detailRow) + 1)), detailRow ? detailRow[0] + ' rank ' + (R.rows.indexOf(detailRow) + 1) : 'none');
 // --- A1: methodology parameters in index.html match model.js PARAMS and data.js.
 const method = await page.$eval('#method', (e) => e.textContent);
 const params = await page.evaluate(() => window.RadarModel.PARAMS);
-check('methodology: winsor 0.001-5.0 matches PARAMS', method.includes('0.001–5.0') && params.ratioWinsorLo === 0.001 && params.ratioWinsorHi === 5.0);
-check('methodology: growth clamp -50%..+100% matches PARAMS', method.includes('−50%…+100%') && params.growthClampLo === -50 && params.growthClampHi === 100);
+check('methodology: size curve (OLS, slope below 1)', method.includes('ln(implied)') && method.includes('ordinary least squares') && R.fit.b < 1);
+check('methodology: range is central 50% of leave-one-out residuals', method.includes('central 50%') && method.includes('leave-one-out'));
+check('methodology: growth and age do not enter the value', method.includes('do not enter the value'));
 check('methodology: cohort date matches PARAMS', method.includes(params.cohortDate));
 check('methodology: extreme 7-day move 50% matches PARAMS', method.includes('at least 50%') && params.extremeMovePct === 50);
 check('methodology: floor $50M matches data.js', method.includes('$50M') && R.floor === 50000000);

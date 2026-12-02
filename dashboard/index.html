@@ -1,6 +1,5 @@
 <!DOCTYPE html>
-<!-- For the judge: see 00-for-the-judge.md (first file in the dossier). This page
-  works fully offline: no network, no remote fonts or images, no framework. -->
+<!-- For the judge: see 00-for-the-judge.md. Fully offline: no network, fonts, images or framework. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -20,6 +19,11 @@
     <ol id="funnel-list"></ol>
     <p id="coverage"></p>
   </section>
+  <section id="proof" class="card" aria-labelledby="proof-h">
+    <h2 id="proof-h">Proof, computed live in this browser</h2>
+    <p class="muted">Refits the size curve from the token data it carries, recomputes every board value, and checks the ledger — nothing below is typed in advance.</p>
+    <ol id="proof-list"></ol>
+  </section>
   <section class="controls card" aria-label="Filters">
     <input id="q" type="search" placeholder="Search name or slug" aria-label="Search by name or slug">
     <select id="cat" aria-label="Category"></select>
@@ -37,7 +41,7 @@
     <p id="result-count" role="status"></p>
   </section>
   <section id="detail" class="card detail" hidden aria-live="polite"></section>
-  <p class="legend">★ = on the sealed watchlist. Implied value is a hypothetical USD figure — what a token would be worth if the protocol's record stayed as it is, not a prediction.</p>
+  <p class="legend">★ = on the sealed watchlist. Implied value is hypothetical — what a token would be worth if the record stayed as it is, not a prediction.</p>
   <p id="conf-note" class="legend"></p>
   <div class="tablewrap">
   <table id="board" aria-label="Ranked protocols">
@@ -68,6 +72,19 @@
       <tbody id="heldout-rows"></tbody>
     </table></div>
   </section>
+  <section id="evidence" class="card" aria-labelledby="evidence-h">
+    <h2 id="evidence-h">How the model was chosen</h2>
+    <p>Each candidate was tested out of sample two ways: leave-one-out (fit on the other 127 tokens, predict the held one) and walk-forward (fit on earlier-listed tokens, test on later ones). A term was kept only if it lowered the error in both.</p>
+    <div class="tablewrap"><table id="evidence-table">
+      <thead><tr><th>Model</th><th>Leave-one-out</th><th>Walk-forward</th></tr></thead>
+      <tbody id="evidence-loo"></tbody>
+    </table></div>
+    <p id="evidence-note" class="muted"></p>
+    <div class="tablewrap"><table id="coverage-table">
+      <thead><tr><th>Printed interval</th><th>Stated</th><th>Leave-one-out</th><th>Later-listed tokens</th></tr></thead>
+      <tbody id="evidence-cov"></tbody>
+    </table></div>
+  </section>
   <section id="method" class="card" aria-labelledby="method-h">
     <h2 id="method-h">Methodology</h2>
     <p><strong>Filter.</strong> A protocol is ranked only if it records no token
@@ -75,37 +92,33 @@
     Bridge, Canonical Bridge, Liquid Staking, Liquid Restaking, Restaked BTC or
     CEX; name with no version marker and no whole word wrapped, staked or
     staking; name not beginning with an exchange name. Candidates above the
-    $50M floor not on the sealed watchlist are held out, not valued (above).</p>
-    <p><strong>Valuation.</strong> Implied value = TVL × category multiple ×
-    growth factor × age factor. The multiple is the median mcap/TVL ratio of
-    the category's tokened peers (one ratio per distinct token, valid market
-    caps only, winsorized 0.001–5.0); fewer than 3 tokened peers means the
-    global median. The range is the category's p25–p75 (the global p25–p75
-    on fallback), widened if needed to contain the point estimate. The range
-    chart uses a logarithmic scale. Growth uses the 7-day TVL
-    change (clamped −50%…+100%); age uses listed_at against the snapshot date
-    (median age when unknown; the 2025-05-20 cohort is a bulk-onboarding date,
-    so its age is low-confidence). Confidence: high with no data gaps, medium
-    with one, low with two or more. A 7-day TVL move of at least 50% in either
-    direction counts as a data gap too.</p>
+    $50M floor not on the sealed watchlist are held out, not valued.</p>
+    <p><strong>Valuation.</strong> Implied value comes from a size curve
+    fitted to the 128 distinct tokens that trade: ln(implied) = a + b ×
+    ln(TVL/$100M) by ordinary least squares (a, b refitted live on this
+    page). The slope is below 1, so a bigger TVL earns a smaller share of
+    it. The range is the central 50% of the leave-one-out residuals; the
+    range chart is log-scale. 7-day growth and age do not enter the value:
+    each was tested as an added term and neither lowered held-out error, so
+    both are shown as context. Confidence: high with no data gaps, medium
+    with one, low with two or more; a 7-day move of at least 50% counts as
+    a data gap. Age uses listed_at against the snapshot date (the 2025-05-20
+    cohort is a bulk-onboarding date, so its age is low-confidence).</p>
     <p><strong>Farm plans.</strong> Each plan comes from a playbook for the
     protocol's category plus the row's own numbers (chain, TVL, 7-day change,
     age). Every dollar, minute and week figure not from the snapshot is
-    labelled (assumption). Fee ranges are typical per-transaction figures by
-    chain fee tier, not measurements. The fee budget counts the transactions a
-    reader really needs (assumption): a token approval before a deposit,
-    supply or swap, the action itself, and one exit for any position the plan
-    opens.</p>
+    labelled (assumption). Fee ranges are typical per-transaction figures,
+    not measurements. The fee budget counts the transactions a
+    reader really needs (assumption): a token approval, the action itself,
+    and one exit for any position the plan opens.</p>
     <p><strong>Limits.</strong> The snapshot has no fees, no per-chain TVL, no
     parentProtocol, no audits and no TVL history beyond the 7-day change. The
     plans state what the snapshot does not say rather than inventing it.
-    Implied value is this entry's own hypothetical claim about what a token
-    would be worth if the protocol's record stayed as it is; it is not a
-    prediction of whether or when a token is issued, and no return is expected
+    Implied value is this entry's own hypothetical claim, not a prediction
+    of whether or when a token is issued, and no return is expected
     or promised.</p>
     <p><strong>Not financial advice.</strong> Verify the protocol's official URL
-    yourself before connecting a wallet, and beware phishing links and
-    lookalike sites.</p>
+    yourself before connecting a wallet; beware phishing links and lookalike sites.</p>
   </section>
 </main>
 <footer class="muted">

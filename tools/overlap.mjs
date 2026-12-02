@@ -21,7 +21,7 @@ function jaccard(a, b) {
 }
 
 const rows = R.rows.map((a) => ({
-  slug: a[0], name: a[1], category: a[2], family: M.familyOf(a[2]), steps: a[16]
+  slug: a[0], name: a[1], category: a[2], family: M.familyOf(a[2]), steps: a[13]
 }));
 const byFam = {};
 for (const r of rows) { (byFam[r.family] = byFam[r.family] || []).push(r); }
