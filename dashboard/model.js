@@ -1,32 +1,29 @@
-// dashboard/model.js — the valuation model, one source of truth.
-//
-// Classic script (no import/export): the page loads it with a plain <script> tag and
-// main.ts loads the SAME file with await import(), so the board the page shows and the
-// board.json main.ts writes always come from the same code. It assigns one global,
-// globalThis.RadarModel. No network, no wall-clock time, no randomness, no dependencies.
-// Every number it uses comes from the snapshot passed to buildBoard().
-//
-// What "implied value" means (RULES.txt): "what a token would be worth if the protocol's
-// record stayed as it is" — the entry's own hypothetical claim, in whole US dollars.
-// It does not predict whether or when a token is issued. Formula (see DESAIN-FASE-2.md):
+// dashboard/model.js — the valuation model, one source of truth. Classic script
+// (no import/export): the page loads it with a plain <script> tag and main.ts loads
+// the SAME file with await import(), so the board the page shows and board.json
+// always come from the same code. One global: globalThis.RadarModel. No network,
+// no clock, no randomness. Every number comes from the snapshot passed to
+// buildBoard().
+// Implied value (RULES.txt) = "what a token would be worth if the protocol's
+// record stayed as it is" — the entry's own hypothetical claim, whole US dollars.
+// It does not predict whether or when a token is issued.
 //   implied = TVL x categoryMultiple x growthFactor x ageFactor
-// categoryMultiple is the median mcap/TVL ratio of the category's tokened peers
-// (one ratio per distinct token, winsorized, shrunk toward the global median when thin).
-// "Records no token" means gecko_id AND symbol are both null in the snapshot.
-// Phase 3 (D3 revised): rows above the floor that record no token but are NOT on the
-// sealed watchlist are HELD OUT of the ranking, not valued — see heldOut() below.
+// categoryMultiple = median mcap/TVL of the category's tokened peers (one ratio
+// per distinct token, winsorized, shrunk toward the global median when thin).
+// "Records no token" = gecko_id AND symbol both null. D3 revised: rows above the
+// floor not on the sealed watchlist are HELD OUT, not valued — see heldOut().
 (function () {
   'use strict';
 
   var DEFAULTS = {
-    growthClampLo: -50, growthClampHi: 100, // change_7d clamped to this percent band
-    growthHalfWidth: 200, // growthFactor = 1 + clampedChange / growthHalfWidth
+    growthClampLo: -50, growthClampHi: 100, // change_7d clamp band, percent
+    growthHalfWidth: 200, // growthFactor = 1 + clampedChange / 200
     ageCapDays: 1095, ageBase: 0.8, ageSpan: 0.4, // ageFactor in [0.8, 1.2]
     cohortDate: '2025-05-20', // bulk-onboarding date: age kept, confidence lowered
-    ratioWinsorLo: 0.001, ratioWinsorHi: 5.0, // per-token mcap/TVL ratios winsorized
-    shrinkK: 5, // category weight w = n / (n + shrinkK), used only when n >= 3
-    thinPeers: 5, // 3-4 distinct tokened peers: multiple is shrunk, flagged thin
-    fallbackAgeOverride: null // set only by the sensitivity test, never by main.ts
+    ratioWinsorLo: 0.001, ratioWinsorHi: 5.0, // per-token ratios winsorized
+    shrinkK: 5, // category weight w = n / (n + 5), only when n >= 3
+    thinPeers: 5, // 3-4 tokened peers: multiple shrunk, flagged thin
+    fallbackAgeOverride: null // sensitivity test only, never main.ts
   };
 
   var EXCLUDED_CATEGORIES = {
@@ -50,7 +47,7 @@
     var pos = (sorted.length - 1) * q, lo = Math.floor(pos), hi = Math.ceil(pos);
     return lo === hi ? sorted[lo] : sorted[lo] * (hi - pos) + sorted[hi] * (pos - lo);
   }
-  // Days since 1970-01-01 for a YYYY-MM-DD date, pure arithmetic (no Date object).
+  // Days since 1970-01-01 for a YYYY-MM-DD date, pure arithmetic, no Date.
   function daysFromCivil(y, m, d) {
     var yy = m <= 2 ? y - 1 : y;
     var era = Math.floor(yy / 400);
@@ -74,9 +71,9 @@
   }
   function recordsNoToken(p) { return p.gecko_id === null && p.symbol === null; }
 
-  // Why a records-no-token protocol is excluded from the board, or null.
-  // Same rule as the watchlist minus the TVL floor and minus parentProtocol
-  // (the snapshot carries no parent field, so that part cannot be checked).
+  // Why a records-no-token protocol is excluded from the board, or null:
+  // the watchlist rule minus the TVL floor and minus parentProtocol (no parent
+  // field in the snapshot, so that part cannot be checked).
   function productExcluded(p) {
     if (EXCLUDED_CATEGORIES[p.category]) return 'category';
     if (WORD_RE.test(p.name)) return 'word';
@@ -87,10 +84,9 @@
     return null;
   }
 
-  // Benchmarks: one mcap/TVL ratio per DISTINCT token that trades (valid mcap only:
-  // a number above zero; -1 and null count as missing). A token's mcap is the median
-  // of its non-null mcap values across its rows; its TVL is its largest row's TVL.
-  // Ratios are winsorized, then summarized per category and globally.
+  // Benchmarks: one mcap/TVL ratio per DISTINCT token that trades (valid mcap
+  // only: > 0; -1 and null are missing). mcap = median across its rows; TVL =
+  // its largest row's TVL. Ratios winsorized, then summarized per category.
   function buildBenchmarks(protocols, params) {
     var byToken = {};
     var keys = [];
@@ -101,7 +97,7 @@
       var t = byToken[key];
       if (!t) { t = byToken[key] = { mcaps: [], maxTvl: 0, category: p.category }; keys.push(key); }
       if (typeof p.mcap_usd === 'number' && p.mcap_usd > 0) t.mcaps.push(p.mcap_usd);
-      if (p.tvl_usd > t.maxTvl) { t.maxTvl = p.tvl_usd; t.category = p.category; }
+      if (p.tvl_usd > t.maxTvl) { t.maxTvl = p.tvl_usd; t.category = p.category; t.name = p.name; }
     }
     keys.sort();
     var perCat = {}, globalRatios = [];
@@ -115,7 +111,22 @@
       c.push(ratio);
     }
     var g = sortedNums(globalRatios);
-    var out = { global: { n: g.length, median: median(g), p25: quantile(g, 0.25), p75: quantile(g, 0.75) }, byCategory: {} };
+    // Comparable tokened peers per category (context only, never fed to the
+    // valuation): the 5 largest by median mcap, [name, mcap].
+    var peerList = [];
+    for (var k2 = 0; k2 < keys.length; k2++) {
+      var tk = byToken[keys[k2]];
+      if (!tk.mcaps.length || tk.maxTvl <= 0) continue;
+      peerList.push({ cat: tk.category, name: tk.name, mcap: median(tk.mcaps) });
+    }
+    peerList.sort(function (a, b) { return b.mcap - a.mcap; });
+    var peers = {};
+    for (var p2 = 0; p2 < peerList.length; p2++) {
+      var pl = peerList[p2];
+      if (!peers[pl.cat]) peers[pl.cat] = [];
+      if (peers[pl.cat].length < 5) peers[pl.cat].push([pl.name, Math.round(pl.mcap)]);
+    }
+    var out = { global: { n: g.length, median: median(g), p25: quantile(g, 0.25), p75: quantile(g, 0.75) }, byCategory: {}, peers: peers };
     var cats = Object.keys(perCat).sort();
     for (var ci = 0; ci < cats.length; ci++) {
       var rs = sortedNums(perCat[cats[ci]]);
@@ -125,32 +136,28 @@
   }
 
   // ---- Farm plan playbooks v2 (Phase 3) ----
-  // Every figure that is NOT from the snapshot is labelled "(assumption)".
-  // Snapshot figures used: name, category, chains, tvl_usd, change_7d, listed_at, as_of.
-  // No points program, launch date, token name or promise of a future token is ever
-  // written: the snapshot records none of those, and the last step says so. Each plan has
-  // 8 steps: start chain, capital tier, three concrete actions in order, monitoring,
-  // risks, mistakes + why now. Wording variants are picked from a deterministic seed
-  // of the slug, so two rows in the same family differ by chain, capital tier, numbers
-  // and wording, not just by name. Steps 1, 2 and 6 each carry a figure from the row
-  // itself (its name, its TVL, its 7-day change), so even neighbours that share a
-  // chain and a capital tier still differ in at least three steps.
-
-  // Deterministic seed from the slug (data, not randomness): two rows that sit next
-  // to each other on the board must not share every variant. Rank alone has period
-  // 2-3, so adjacent ranks often coincide; the slug hash spreads the variants.
+  // Every figure NOT from the snapshot is labelled "(assumption)". Snapshot figures
+  // used: name, category, chains, tvl_usd, change_7d, listed_at, as_of. No points
+  // program, launch date, token name or promise of a future token is ever written:
+  // the snapshot records none of those. Each plan has
+  // 8 steps: start chain, capital tier, three concrete actions, monitoring, risks,
+  // mistakes + why now. Wording variants come from a deterministic seed of the slug,
+  // so two rows in one family differ by chain, capital tier, numbers and wording.
+  // Steps 1, 2 and 6 each carry a figure from the row itself, so neighbours
+  // still differ in at least three steps.
+  // Fee tiers (Phase 4, A1): the same CHAIN_TIERS ordering in three tiers with a
+  // stated fee range per transaction — typical figures, not measurements.
   function seedOf(slug) {
     var h = 0;
     for (var i = 0; i < slug.length; i++) h = (h * 31 + slug.charCodeAt(i)) >>> 0;
     return h;
   }
-  // Chain display names: the snapshot calls the BNB chain "Binance", which reads like
-  // the exchange; the display name keeps the data value but removes the ambiguity.
+  // Display name: the snapshot calls the BNB chain "Binance", which reads like
+  // the exchange; the display name keeps the value but removes the ambiguity.
   var CHAIN_DISPLAY = { 'Binance': 'Binance (BNB Chain)' };
   function showChain(c) { return CHAIN_DISPLAY[c] || c; }
-  // Fee-tier table, cheapest first. A generic ordering by typical transaction fee
-  // (low-fee chains first, Ethereum last); an assumption, not a measurement. A chain
-  // outside the table falls back to alphabetical order, and the step says so.
+  // Fee-tier table, cheapest first: generic ordering by typical transaction fee
+  // (low-fee chains first, Ethereum last); an assumption, not a measurement.
   var CHAIN_TIERS = ['Arbitrum', 'Optimism', 'Base', 'Polygon', 'Linea', 'Blast',
     'Unichain', 'zkSync Era', 'Scroll', 'Sonic', 'Berachain', 'Solana', 'Sui', 'Aptos',
     'Avalanche', 'Binance', 'Cronos', 'Celo', 'Gnosis', 'Monad', 'Hyperliquid L1',
@@ -163,25 +170,41 @@
       if (t >= 0 && t < bestTier) { bestTier = t; best = sorted[i]; }
     }
     if (best) {
-      if (sorted.length === 1) return { chain: best, why: 'its only listed chain, so there is no cheaper choice to make' };
-      return { chain: best, why: 'the cheapest-fee chain among its ' + sorted.length + ' listed chains per the fee-tier table (assumption)' };
+      if (sorted.length === 1) return { chain: best, why: 'its only listed chain, so there is no cheaper choice to make', byTier: false };
+      return { chain: best, why: 'the cheapest-fee chain among its ' + sorted.length + ' listed chains per the fee-tier table (assumption)', byTier: true };
     }
-    return { chain: sorted[0] || 'Ethereum', why: 'none of its chains is in the fee-tier table, so the first chain alphabetically is used (assumption)' };
+    return { chain: sorted[0] || 'Ethereum', why: 'none of its chains is in the fee-tier table, so the first chain alphabetically is used (assumption)', byTier: false };
   }
-  // Capital tier by board rank (assumption): a bigger, more established row justifies
-  // a larger test position; a smaller row gets a smaller one.
+  // Fee tier: A = first 10 of CHAIN_TIERS, B = next 10, C = the rest. A chain
+  // outside the table gets tier C (most expensive, conservative); the plan says
+  // the tier is unknown. Ranges are typical per-transaction fees, assumption.
+  var FEE_TIERS = { A: [0.01, 0.10], B: [0.10, 1.00], C: [1.00, 10.00] };
+  function feeTierOf(chain) {
+    var i = CHAIN_TIERS.indexOf(chain);
+    if (i < 0) return { tier: 'C', lo: FEE_TIERS.C[0], hi: FEE_TIERS.C[1], known: false };
+    if (i < 10) return { tier: 'A', lo: FEE_TIERS.A[0], hi: FEE_TIERS.A[1], known: true };
+    if (i < 20) return { tier: 'B', lo: FEE_TIERS.B[0], hi: FEE_TIERS.B[1], known: true };
+    return { tier: 'C', lo: FEE_TIERS.C[0], hi: FEE_TIERS.C[1], known: true };
+  }
+  function fmtFee(n) {
+    if (n < 1) return '$' + n.toFixed(2);
+    return '$' + (Math.round(n * 100) / 100);
+  }
+  // Capital tier by board rank (assumption): a bigger row justifies a larger
+  // test position; a smaller row gets a smaller one.
   function capitalTier(rank) {
     if (rank <= 20) return { range: '$500–$2,000', first: '$500' };
     if (rank <= 60) return { range: '$200–$500', first: '$200' };
     if (rank <= 120) return { range: '$100–$300', first: '$100' };
     return { range: '$50–$150', first: '$50' };
   }
-  // One playbook per family: three concrete actions in order (each with the on-chain
-  // footprint it creates), how often to check, what to watch, the main risks and the
-  // mistakes to avoid. 'label' is the plain word used in the risks step.
+  // One playbook per family: three concrete actions in order (each with its
+  // on-chain footprint), how often to check, what to watch, the main risks and
+  // the mistakes to avoid. 'label' is the word used in the risks step.
   var PLAYBOOKS = {
     lend: {
       label: 'lending', mins: 30, freq: 'weekly',
+      tail: 'Checking costs no transaction unless you borrow or repay.',
       watch: 'the borrow rate, the health factor and the collateral value',
       none: 'No deposit yet.',
       hold: ['Keep the rest in your wallet until the test deposit clears.', 'Do not move the rest until the test deposit has cleared.'],
@@ -196,6 +219,7 @@
     },
     trade: {
       label: 'trading', mins: 60, freq: 'twice a week',
+      tail: 'Checking costs no transaction unless you trade.',
       watch: 'execution prices, fees and the liquidity depth',
       none: 'No trade yet.',
       hold: ['Keep the rest in your wallet until the first trade clears.', 'Do not move the rest until the first trade has cleared.'],
@@ -210,6 +234,7 @@
     },
     vault: {
       label: 'vault or curator', mins: 20, freq: 'weekly',
+      tail: 'Checking costs no transaction unless you deposit or withdraw.',
       watch: 'the position value, the curator and the strategy',
       none: 'No deposit yet.',
       hold: ['Keep the rest in your wallet until the vault receipt is confirmed.', 'Do not move the rest until the vault receipt is confirmed.'],
@@ -224,6 +249,7 @@
     },
     mint: {
       label: 'minting or holding', mins: 20, freq: 'weekly',
+      tail: 'Checking costs no transaction unless you mint or exit.',
       watch: 'the peg or redemption terms and the position value',
       none: 'No mint yet.',
       hold: ['Keep the rest in your wallet until the round trip clears.', 'Do not move the rest until the round trip has cleared.'],
@@ -238,6 +264,7 @@
     },
     chain: {
       label: 'network', mins: 30, freq: 'weekly',
+      tail: 'Checking costs no transaction unless you act on the network.',
       watch: 'network activity, fees and the apps you use',
       none: 'No transfer yet.',
       hold: ['Keep the rest in your wallet until the test transfer arrives.', 'Do not move the rest until the test transfer has arrived.'],
@@ -252,6 +279,7 @@
     },
     pay: {
       label: 'payments', mins: 20, freq: 'weekly',
+      tail: 'Checking costs no transaction unless you pay.',
       watch: 'channel balances, fees and payment success',
       none: 'No payment yet.',
       hold: ['Keep the rest in your wallet until the first payment settles.', 'Do not move the rest until the first payment has settled.'],
@@ -307,26 +335,37 @@
     var weeks = 4 + ((seed >>> 2) % 3) * 2; // 4, 6 or 8 weeks (>>> keeps the seed unsigned)
     var more = row.chains.length > 1 ? ', which also runs on ' + (row.chains.length - 1) + ' more chain' + (row.chains.length > 2 ? 's' : '') : '';
     var steps = [];
-    steps.push('Start with ' + row.name + ' on ' + showChain(sc.chain) + more + ': ' + sc.why + '. Set aside about ' + setup + ' minutes for the first setup (assumption). ' + fam.none);
+    // A2: when the fee tier chose the chain, say the snapshot lists chain names
+    // but no per-chain TVL, so the reader must check liquidity depth and genuine
+    // activity on that chain before using it.
+    var caveat = sc.byTier ? ' The snapshot lists chain names but no per-chain TVL: check liquidity depth and genuine activity on this chain before using it.' : '';
+    steps.push('Start with ' + row.name + ' on ' + showChain(sc.chain) + more + ': ' + sc.why + '.' + caveat + ' Set aside about ' + setup + ' minutes for the first setup (assumption). ' + fam.none);
     steps.push('Assumed test capital: ' + cap.range + ' (assumption, not a fact from the data) for a protocol holding ' + fmtUsd(row.tvl) + ' in TVL (snapshot figure). ' + fam.hold[v]);
+    // A1: count the transactions this plan creates, from the footprint lines:
+    // a footprint starting with "no new transaction" creates none; the rest one.
+    var txCount = 0;
     for (var a = 0; a < fam.actions.length; a++) {
       steps.push(fam.actions[a][0].replace('{first}', cap.first) + ' (Footprint: ' + fam.actions[a][1] + '.)');
+      if (fam.actions[a][1].toLowerCase().indexOf('no new transaction') !== 0) txCount++;
     }
+    var ft = feeTierOf(sc.chain);
+    var feeLine = ft.known
+      ? 'Fee budget (assumption): tier ' + ft.tier + ' on ' + showChain(sc.chain) + ', ' + fmtFee(ft.lo) + '–' + fmtFee(ft.hi) + ' per transaction, ' + txCount + ' transaction' + (txCount > 1 ? 's' : '') + ', ' + fmtFee(ft.lo * txCount) + '–' + fmtFee(ft.hi * txCount) + ' total.'
+      : 'Fee budget (assumption): the fee tier of ' + showChain(sc.chain) + ' is not in the table, so the highest tier is used, ' + fmtFee(ft.lo) + '–' + fmtFee(ft.hi) + ' per transaction, ' + txCount + ' transaction' + (txCount > 1 ? 's' : '') + ', ' + fmtFee(ft.lo * txCount) + '–' + fmtFee(ft.hi * txCount) + ' total.';
     steps.push((v === 0 ? 'Check the position ' : 'Review the position ') + fam.freq + ': about ' + fam.mins +
       ' minutes per week for ' + weeks + ' weeks (assumption). Watch ' + fam.watch + '. ' +
       (row.chg === null ? 'The snapshot does not report a 7-day TVL change, so watch for any new movement.' :
         'The 7-day TVL change was ' + (row.chg >= 0 ? '+' : '') + row.chg.toFixed(1) + '% (snapshot figure), so look for a reversal or a continuation.') +
-      ' Checking costs no transaction unless you change the position.');
+      ' ' + fam.tail + ' ' + feeLine);
     steps.push('Main risks for a ' + fam.label + ' protocol: ' + fam.risks + '. ' + fam.unknown);
     steps.push('Mistakes to avoid: ' + fam.mistakes + '. Why now: ' + whyNow(row, asOf) + ' ' + CLOSINGS[v]);
-    return steps;
+    return { steps: steps, effort: fam.mins + ' min/week × ' + weeks + ' weeks' };
   }
 
-  // Held-out rule (D3 revised): a candidate that passes the product screen, is at or
-  // above the TVL floor, and is NOT on the sealed watchlist is held out of the ranking.
-  // The watchlist is sealed: the snapshot shows no reason for the exclusion, so the
-  // honest reading is that the watchlist leaves it out for a reason the snapshot does
-  // not show. Held-out rows are not valued at all.
+  // Held-out rule (D3 revised): a candidate that passes the product screen, is at
+  // or above the TVL floor, and is NOT on the sealed watchlist is held out, not
+  // valued. The snapshot shows no reason, so the honest reading is that the
+  // watchlist leaves it out for a reason the snapshot does not show.
   var HELD_OUT_REASON = 'the sealed watchlist leaves this protocol out for a reason the snapshot does not show (likely a product of a protocol that has a token); held out of the ranking, not valued';
   function heldOut(p, floor, watchlist) {
     return recordsNoToken(p) && productExcluded(p) === null && p.tvl_usd >= floor && !watchlist[p.slug];
@@ -343,9 +382,9 @@
     for (var wi = 0; wi < snapshot.watchlist.length; wi++) watchlist[snapshot.watchlist[wi]] = 1;
     var bench = buildBenchmarks(protocols, params);
 
-    // Board candidates: records no token, minus wrapped/staked/bridge/CEX/receipt products.
-    // Then the held-out split (D3 revised): candidates above the floor that are NOT on
-    // the sealed watchlist are held out of the ranking entirely, not valued.
+    // Board candidates: records no token, minus wrapped/staked/bridge/CEX/receipt
+    // products. Then the held-out split (D3 revised): above-floor candidates not on
+    // the sealed watchlist are held out entirely, not valued.
     var candidates = [], held = [], excluded = { category: 0, word: 0, exchange: 0, version: 0 };
     var screenedTokened = 0;
     for (var i = 0; i < protocols.length; i++) {
@@ -359,7 +398,6 @@
       if (b.tvl_usd !== a.tvl_usd) return b.tvl_usd - a.tvl_usd;
       return a.slug < b.slug ? -1 : (a.slug > b.slug ? 1 : 0);
     });
-    // Age fallback: median age of candidates whose listed_at is known.
     var knownAges = [];
     for (var j = 0; j < candidates.length; j++) {
       var d = parseDay(candidates[j].listed_at);
@@ -376,24 +414,21 @@
       var reasons = [], flags = [];
       var multiple, lowM, highM, catFallback = false;
       if (cat && cat.n >= 3) {
-        // A category median from 3+ distinct tokened peers is an estimate; below
-        // 3 peers it is an anecdote (one token's ratio), so use the global median.
+        // A category median from 3+ tokened peers is an estimate; below 3 it is
+        // an anecdote, so use the global median.
         var w = cat.n / (cat.n + params.shrinkK);
         multiple = w * cat.median + (1 - w) * bench.global.median;
         if (cat.n < params.thinPeers) { reasons.push('thin-peers:' + cat.n); }
-        // The range keeps the RAW category quartiles on purpose: shrinking the
-        // quartiles toward the global ones would widen every thin category's
-        // range toward the 22x global spread, although shrinkage is meant to
-        // make the estimate MORE precise, not less. The clamp below guarantees
-        // low <= multiple <= high instead.
+        // The range keeps the RAW category quartiles on purpose: shrinking them
+        // toward the global ones would widen every thin category's range toward
+        // the 22x global spread. The clamp guarantees low <= multiple <= high.
         lowM = cat.p25; highM = cat.p75;
       } else {
         multiple = bench.global.median; lowM = bench.global.p25; highM = bench.global.p75;
         catFallback = true; reasons.push('category-fallback');
       }
       // Invariant: the range must contain the point estimate. The shrunk multiple
-      // can fall outside the raw category quartiles (e.g. a median below its own
-      // p25 after shrinkage), so clamp the range to contain it.
+      // can fall outside the raw quartiles, so clamp the range to contain it.
       lowM = Math.min(lowM, multiple); highM = Math.max(highM, multiple);
       var chg = (typeof q.change_7d === 'number') ? q.change_7d : null;
       var clamped = chg === null ? null : clamp(chg, params.growthClampLo, params.growthClampHi);
@@ -420,7 +455,6 @@
         peers: cat ? cat.n : 0, catFallback: catFallback
       });
     }
-    // Rank is the model's claim: implied value descending, then TVL, then slug.
     scored.sort(function (a, b) {
       if (b.implied !== a.implied) return b.implied - a.implied;
       if (b.tvl !== a.tvl) return b.tvl - a.tvl;
@@ -430,11 +464,12 @@
     for (var r = 0; r < scored.length; r++) {
       var row = scored[r];
       row.rank = r + 1;
-      // Farm steps need the rank (capital tier, wording variant), so they are
-      // generated here, after ranking, not during scoring.
-      row.steps = farmSteps(row, snapshot.as_of);
+      // Farm steps need the rank (capital tier, variants), so they are generated
+      // here, after ranking, not during scoring.
+      var plan = farmSteps(row, snapshot.as_of);
+      row.steps = plan.steps;
       rows.push({ slug: row.slug, name: row.name, rank: row.rank, implied_value_usd: row.implied, farm_steps: row.steps });
-      radarRows.push([row.slug, row.name, row.category, row.tvl, row.chg, row.ageDays, row.implied, row.low, row.high, row.conf, row.flags.join(','), Math.round(row.multiple * 10000) / 10000, Math.round(row.growth * 1000) / 1000, Math.round(row.ageF * 1000) / 1000, row.peers, row.reasons.join(','), row.steps]);
+      radarRows.push([row.slug, row.name, row.category, row.tvl, row.chg, row.ageDays, row.implied, row.low, row.high, row.conf, row.flags.join(','), Math.round(row.multiple * 10000) / 10000, Math.round(row.growth * 1000) / 1000, Math.round(row.ageF * 1000) / 1000, row.peers, row.reasons.join(','), row.steps, plan.effort, row.chains.length, row.chains.slice().sort()]);
     }
     var heldRows = [];
     for (var h = 0; h < held.length; h++) heldRows.push([held[h].slug, held[h].name, held[h].category, held[h].tvl_usd]);
@@ -453,6 +488,7 @@
         globalP75: Math.round(bench.global.p75 * 10000) / 10000,
         globalPeers: bench.global.n,
         benchmarks: benchOut,
+        peers: bench.peers,
         counts: {
           protocols: protocols.length, watchlist: snapshot.watchlist.length,
           board: rows.length,

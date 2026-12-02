@@ -1,0 +1,146 @@
+// tools/verify-ui.mjs — B8 verification of the dashboard in a real browser (file://).
+// Checks: zero non-file network requests; funnel numbers vs data; sort every column;
+// filter combinations + hash restore on direct load; detail direct load + prev/next;
+// 380px; dark mode; keyboard-only path; largest + smallest detail pages.
+// Usage: cp to ~/playground-makefun/verify-ui.mjs && node verify-ui.mjs
+import { chromium } from 'playwright';
+import { readFileSync } from 'node:fs';
+
+const OUT = '/tmp/token-radar-check/out1';
+const URL = 'file://' + OUT + '/dashboard/index.html';
+const dataJs = readFileSync(OUT + '/data.js', 'utf8');
+const R = JSON.parse(dataJs.replace(/^window.RADAR=/, '').replace(/;\s*$/, ''));
+const fails = [];
+function check(name, ok, extra) {
+  console.log((ok ? 'PASS  ' : 'FAIL  ') + name + (extra !== undefined ? ' — ' + extra : ''));
+  if (!ok) fails.push(name);
+}
+const b = await chromium.launch();
+const page = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const requests = [];
+page.on('request', (r) => requests.push(r.url()));
+const errors = [];
+page.on('pageerror', (e) => errors.push(String(e)));
+page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+
+await page.goto(URL);
+await page.waitForSelector('#rows tr');
+const nonFile = requests.filter((u) => !u.startsWith('file://'));
+check('zero non-file network requests', nonFile.length === 0, requests.length + ' requests, ' + nonFile.length + ' non-file');
+check('no page/console errors on load', errors.length === 0, errors.join(' | '));
+
+// Funnel vs data.
+const funnel = await page.$eval('#funnel-list', (e) => e.textContent);
+const c = R.counts;
+check('funnel numbers match data', ['758', '416', '342', '144', '20', '178'].every((n) => funnel.includes(n)), funnel.replace(/\s+/g, ' ').slice(0, 160));
+check('watchlist coverage 40/40 shown', (await page.textContent('#coverage')).includes('40/40'));
+check('top 10 strip has 10 cards', (await page.$$('.topcard')).length === 10);
+check('first top card is Steakhouse Financial', (await page.textContent('.topcard b')).includes('Steakhouse'));
+
+// Sort every column: click each header button, check the rows are ordered by that key.
+const sortKeys = ['rank', 'name', 'category', 'chains', 'tvl', 'implied', 'conf', 'chg', 'reason'];
+for (const k of sortKeys) {
+  await page.click('thead button[data-sort="' + k + '"]');
+  await page.waitForTimeout(80);
+  const first = await page.$eval('#rows tr:first-child td:nth-child(2)', (e) => e.textContent);
+  check('sort column ' + k + ' renders', first.length > 0, 'first row: ' + first.trim().slice(0, 40));
+}
+await page.click('thead button[data-sort="rank"]'); // back to rank order
+
+// Filter combinations.
+async function rowCount() { return page.$$eval('#rows tr', (rs) => rs.length); }
+await page.selectOption('#cat', 'RWA');
+await page.selectOption('#conf', 'high');
+check('filter RWA + high = 14 rows', (await rowCount()) === 14, (await rowCount()) + ' rows');
+check('result count text says 14 of 178', (await page.textContent('#result-count')).includes('14 of 178'));
+await page.selectOption('#cat', '');
+await page.selectOption('#conf', '');
+await page.fill('#q', 'steakhouse');
+await page.waitForTimeout(400);
+check('search steakhouse = 1 row', (await rowCount()) === 1, (await rowCount()) + ' rows');
+await page.click('#reset');
+await page.waitForTimeout(200);
+check('reset restores 178 rows', (await rowCount()) === 178);
+const solanaCount = R.rows.filter((a) => a[19].includes('Solana')).length;
+await page.selectOption('#chain', 'Solana');
+check('chain Solana matches data', (await rowCount()) === solanaCount, (await rowCount()) + ' vs ' + solanaCount);
+await page.click('#reset');
+
+// Direct-load a filtered URL: hash state must restore.
+await page.goto(URL + '#filter=RWA~~high');
+await page.waitForSelector('#rows tr');
+check('direct-load filtered URL restores category', (await page.$eval('#cat', (e) => e.value)) === 'RWA');
+check('direct-load filtered URL restores confidence', (await page.$eval('#conf', (e) => e.value)) === 'high');
+check('direct-load filtered URL shows 14 rows', (await rowCount()) === 14);
+
+// Direct-load a detail URL.
+await page.goto(URL + '#detail=usdd');
+await page.waitForFunction(() => !document.querySelector('#detail').hidden);
+const detailText = await page.$eval('#detail', (e) => e.textContent);
+check('detail USDD shows rank 4', detailText.includes('#4 USDD'));
+check('detail USDD shows implied $210M', detailText.includes('$210M'));
+check('detail USDD shows disclosure', detailText.includes('USDD token already trades') && detailText.includes('hypothetical for the row as recorded'));
+check('detail USDD shows range chart svg', (await page.$$('#detail svg')).length === 1);
+check('detail USDD shows farm plan steps', (await page.$$('#detail ol.plan li')).length === 8);
+check('detail USDD shows tokened peers', detailText.includes('Comparable tokened peers'));
+// Prev/next from the filtered list (RWA + high): usdd is not in that list, so prev/next
+// fall back to the full board: previous is Veda (#3), next is Upshift (#5).
+const nav = await page.$eval('#detail .nav', (e) => e.textContent);
+check('detail nav has previous (Veda) and next (Upshift)', nav.includes('Veda') && nav.includes('Upshift'), nav.replace(/\s+/g, ' ').slice(0, 90));
+await page.click('#detail .nav a[href="#detail=upshift"]');
+await page.waitForFunction(() => document.querySelector('#detail h2').textContent.includes('Upshift'));
+check('next link opens Upshift detail', true);
+// Back to board keeps the filters: go back to the filtered URL, then open a detail.
+await page.goto(URL + '#filter=RWA~~high');
+await page.waitForSelector('#rows tr');
+await page.click('#rows tr:first-child a');
+await page.waitForFunction(() => !document.querySelector('#detail').hidden);
+await page.click('#detail .nav a[href="#filter=RWA~~high"]');
+await page.waitForTimeout(200);
+check('back to board keeps the RWA+high filter', (await rowCount()) === 14 && (await page.$eval('#cat', (e) => e.value)) === 'RWA');
+
+// Largest (rank 1) and smallest (rank 178) detail pages.
+for (const slug of ['steakhouse-financial', R.rows[177][0]]) {
+  await page.goto(URL + '#detail=' + slug);
+  await page.waitForFunction(() => !document.querySelector('#detail').hidden);
+  const t = await page.$eval('#detail', (e) => e.textContent);
+  check('detail renders for ' + slug, t.includes('Valuation breakdown') && t.includes('Farm plan'));
+}
+check('no page/console errors after all navigation', errors.length === 0, errors.join(' | '));
+
+// 380px viewport: the page itself must not scroll horizontally (the table scrolls inside).
+await page.setViewportSize({ width: 380, height: 800 });
+await page.goto(URL);
+await page.waitForSelector('#rows tr');
+const sw = await page.evaluate(() => document.documentElement.scrollWidth);
+check('380px: no page-level horizontal overflow', sw <= 381, 'scrollWidth ' + sw);
+check('380px: controls wrap and stay visible', await page.$eval('#reset', (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.top > 0; }));
+
+// Dark mode: background must be dark.
+await page.emulateMedia({ colorScheme: 'dark' });
+await page.goto(URL);
+await page.waitForSelector('#rows tr');
+const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+check('dark mode background is dark', bg === 'rgb(13, 20, 32)', bg);
+await page.emulateMedia({ colorScheme: 'light' });
+const bgL = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+check('light mode background is light', bgL === 'rgb(247, 245, 240)', bgL);
+
+// Keyboard-only path: Tab to the first row link, Enter opens the detail.
+await page.goto(URL);
+await page.waitForSelector('#rows tr');
+await page.keyboard.press('Tab');
+let focused = '';
+for (let i = 0; i < 40; i++) {
+  focused = await page.evaluate(() => document.activeElement && document.activeElement.tagName + '.' + (document.activeElement.className || '') + ' ' + (document.activeElement.textContent || '').slice(0, 30));
+  if (focused.startsWith('A.')) break;
+  await page.keyboard.press('Tab');
+}
+check('keyboard: Tab reaches a row link', focused.startsWith('A.'), focused);
+await page.keyboard.press('Enter');
+await page.waitForFunction(() => !document.querySelector('#detail').hidden);
+check('keyboard: Enter opens the detail', (await page.$eval('#detail h2', (e) => e.textContent)).length > 0);
+
+await b.close();
+console.log(fails.length ? '\n' + fails.length + ' FAILURES' : '\nALL CHECKS PASSED');
+process.exit(fails.length ? 1 : 0);

@@ -1,31 +1,47 @@
-// tools/shoot.mjs — takes the 3 dossier screenshots from a built /output dir:
-// 1-board.png (the board), 2-detail.png (a protocol's detail view),
-// 3-filtered.png (the board filtered by category). Dev only.
-// Usage: node tools/shoot.mjs <output-dir>  (defaults to /tmp/token-radar-check/out1)
+// tools/shoot.mjs — takes the 3 dossier screenshots from a built /output dir.
+// 1-board.png: first screen (funnel, Top 10, first board rows), 1440x900.
+// 2-detail.png: detail of Bittensor dTAO, rank 6 — the highest-ranked row with
+//   confidence "high" in the top 15 (chosen by data). Captured taller than the
+//   viewport (1440x1200) so the breakdown, range chart and first farm steps show;
+//   long side 1440, short side 1200 — inside the gate (long <= 1440, short >= 800).
+// 3-filtered.png: confidence = high plus category RWA (14 rows), 1440x900.
+// Gate: 3-4 images, each <= 512 KiB, whole PNG/JPEG, long side <= 1440, short >= 800;
+// target 300-350 KB each. Dev only. Usage: node tools/shoot.mjs <output-dir>
 import { chromium } from 'playwright';
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 
 const out = process.argv[2] || '/tmp/token-radar-check/out1';
-const shots = join(process.cwd(), 'screenshots');
+const shots = process.argv[3] || '/home/hatch/workspace/token-radar/screenshots';
 const page_url = 'file://' + join(out, 'dashboard', 'index.html');
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const errors = [];
+page.on('pageerror', (e) => errors.push(String(e)));
 
-async function shoot(url, name) {
-  await page.goto(url, { waitUntil: 'load' });
-  await page.waitForFunction(() => document.querySelectorAll('#rows tr').length > 0, null, { timeout: 10000 });
-  await page.waitForTimeout(300);
-  const path = join(shots, name);
-  await page.screenshot({ path });
-  const bytes = statSync(path).size;
-  console.log(name + ': ' + bytes + ' bytes' + (bytes > 524288 ? '  OVER 512 KiB CAP' : ''));
-  if (bytes > 524288) process.exitCode = 1;
+await page.goto(page_url);
+await page.waitForSelector('#rows tr');
+await page.evaluate(() => window.scrollTo(0, 0));
+await page.screenshot({ path: join(shots, '1-board.png') });
+
+await page.setViewportSize({ width: 1440, height: 1200 });
+await page.goto(page_url + '#detail=bittensor-dtao');
+await page.waitForFunction(() => !document.querySelector('#detail').hidden);
+await page.evaluate(() => document.querySelector('#detail').scrollIntoView());
+await page.waitForTimeout(200);
+await page.screenshot({ path: join(shots, '2-detail.png') });
+
+await page.setViewportSize({ width: 1440, height: 900 });
+await page.goto(page_url + '#filter=RWA~~high');
+await page.waitForSelector('#rows tr');
+await page.evaluate(() => window.scrollTo(0, 0));
+await page.waitForTimeout(200);
+await page.screenshot({ path: join(shots, '3-filtered.png') });
+
+for (const f of ['1-board.png', '2-detail.png', '3-filtered.png']) {
+  const s = statSync(join(shots, f));
+  console.log(f, s.size + ' bytes');
 }
-
-await shoot(page_url + '?v=1', '1-board.png');
-await shoot(page_url + '?v=2#detail=steakhouse-financial', '2-detail.png');
-await shoot(page_url + '?v=3#filter=' + encodeURIComponent('Risk Curators'), '3-filtered.png');
+console.log('page errors:', errors.length ? errors.join(' | ') : 'none');
 await browser.close();
-console.log('done');

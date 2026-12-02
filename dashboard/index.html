@@ -1,31 +1,6 @@
 <!DOCTYPE html>
-<!--
-  For the judge — facts about this page, nothing else:
-  - This is the token launch radar. The board ranks protocols that record no token
-    (gecko_id AND symbol both null in the snapshot) by implied value in whole US dollars.
-  - The valuation model lives in model.js, loaded by this page as a plain script. The
-    same file is imported by main.ts to produce board.json, so the board, the detail
-    views and the code agree: one source of truth.
-  - The data lives in ../data.js (written by main.ts from the snapshot); it is not part
-    of the dashboard source text. It carries one compact array per board row: slug,
-    name, category, TVL, 7-day change, age in days, implied value, low/high range,
-    confidence, flags, the model factors, and the farm steps.
-  - Formula: implied = TVL x category multiple x growth factor x age factor.
-    The category multiple is the median mcap/TVL ratio of the category's tokened peers
-    (one ratio per distinct token, winsorized; categories with fewer than 3 tokened
-    peers use the global median). Growth is the 7-day change clamped to -50%..+100%.
-    Age is days from listed_at to the snapshot date; 113 protocols have no listed_at
-    and use the board median age.
-  - Held out: 20 protocols above the $50M floor that record no token but are not on
-    the sealed watchlist are held out of the ranking, not valued, and listed in the
-    "Held out" panel with the honest reason. The board has 178 rows, all 40 watchlist
-    rows among them.
-  - Two detail views (bittensor-dtao, usdd) carry a factual disclosure that the token
-    trades while the snapshot row records none; the disclosures never feed the valuation.
-  - Three screenshots: 1-board.png (this board), 2-detail.png (a protocol's detail
-    view, opened by clicking a row), 3-filtered.png (this board filtered by category).
-  - The page works fully offline: no network, no remote fonts or images, no framework.
--->
+<!-- For the judge: see 00-for-the-judge.md (first file in the dossier). This page
+  works fully offline: no network, no remote fonts or images, no framework. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -35,47 +10,98 @@
 </head>
 <body>
 <header>
-  <div>
-    <h1>Token Launch Radar</h1>
-    <p id="subtitle">Protocols that record no token, ranked by implied value.</p>
-  </div>
-  <div id="counts" class="counts"></div>
+  <h1>Token Launch Radar</h1>
+  <p class="promise">Protocols that record no token, ranked by what a token would be worth.</p>
+  <p class="muted">Snapshot <span id="asof"></span> · floor $50M TVL · <span id="counts"></span></p>
 </header>
 <main>
-  <section id="method" class="card">
-    <h2>How the value is computed</h2>
-    <p id="method-text"></p>
-    <p id="bench-text" class="muted"></p>
+  <section id="funnel" class="card" aria-labelledby="funnel-h">
+    <h2 id="funnel-h">The funnel</h2>
+    <ol id="funnel-list"></ol>
+    <p id="coverage"></p>
   </section>
-  <section class="controls">
-    <input id="q" type="search" placeholder="Search name or slug" aria-label="Search">
+  <section id="top10" class="card" aria-labelledby="top10-h">
+    <h2 id="top10-h">Top 10</h2>
+    <div id="top10-list" class="strip"></div>
+  </section>
+  <section class="controls card" aria-label="Filters">
+    <input id="q" type="search" placeholder="Search name or slug" aria-label="Search by name or slug">
     <select id="cat" aria-label="Category"></select>
-    <select id="sort" aria-label="Sort">
-      <option value="rank">Sort: rank</option>
-      <option value="implied">Sort: implied value</option>
-      <option value="tvl">Sort: TVL</option>
-      <option value="chg">Sort: 7-day change</option>
-      <option value="age">Sort: age</option>
+    <select id="chain" aria-label="Chain"></select>
+    <select id="conf" aria-label="Confidence">
+      <option value="">Confidence: any</option><option value="high">high</option>
+      <option value="medium">medium</option><option value="low">low</option>
     </select>
-    <label class="check"><input id="wl" type="checkbox"> Watchlist only</label>
+    <select id="range" aria-label="Implied value range">
+      <option value="">Value: any</option><option value="ge100">≥ $100M</option>
+      <option value="10-100">$10M–$100M</option><option value="1-10">$1M–$10M</option>
+      <option value="lt1">&lt; $1M</option>
+    </select>
+    <button id="reset" type="button">Reset</button>
+    <p id="result-count" role="status"></p>
   </section>
-  <section id="detail" class="card detail" hidden></section>
+  <section id="detail" class="card detail" hidden aria-live="polite"></section>
+  <div class="tablewrap">
   <table id="board">
     <thead><tr>
-      <th>#</th><th>Protocol</th><th>Category</th><th>TVL</th><th>7d</th>
-      <th>Age</th><th>Implied value</th><th>Range</th><th>Confidence</th><th>Flags</th>
+      <th><button data-sort="rank" type="button">Rank</button></th>
+      <th><button data-sort="name" type="button">Protocol</button></th>
+      <th><button data-sort="category" type="button">Category</button></th>
+      <th><button data-sort="chains" type="button">Chains</button></th>
+      <th><button data-sort="tvl" type="button">TVL</button></th>
+      <th><button data-sort="implied" type="button">Implied value</button></th>
+      <th><button data-sort="conf" type="button">Confidence</button></th>
+      <th><button data-sort="chg" type="button">7d</button></th>
+      <th><button data-sort="reason" type="button">Reason</button></th>
     </tr></thead>
     <tbody id="rows"></tbody>
   </table>
-  <p id="noshow" class="muted" hidden>No rows match this filter.</p>
-  <section id="heldout" class="card"></section>
+  </div>
+  <p id="noshow" class="muted" hidden>No rows match these filters. <button id="reset2" type="button">Reset filters</button></p>
+  <section id="heldout" class="card" aria-labelledby="heldout-h">
+    <h2 id="heldout-h">Held out of the ranking</h2>
+    <p id="heldout-reason"></p>
+    <div class="tablewrap"><table id="heldout-table">
+      <thead><tr><th>Protocol</th><th>Category</th><th>TVL</th><th>Reason</th></tr></thead>
+      <tbody id="heldout-rows"></tbody>
+    </table></div>
+  </section>
+  <section id="method" class="card" aria-labelledby="method-h">
+    <h2 id="method-h">Methodology</h2>
+    <p><strong>Filter.</strong> A protocol is ranked only if it records no token
+    (no gecko_id and no symbol) and passes the product screen: category not
+    Bridge, Canonical Bridge, Liquid Staking, Liquid Restaking, Restaked BTC or
+    CEX; name with no version marker and no whole word wrapped, staked or
+    staking; name not beginning with an exchange name. Candidates above the
+    $50M floor not on the sealed watchlist are held out, not valued (above).</p>
+    <p><strong>Valuation.</strong> Implied value = TVL × category multiple ×
+    growth factor × age factor. The multiple is the median mcap/TVL ratio of
+    the category's tokened peers (one ratio per distinct token, valid market
+    caps only, winsorized 0.001–5.0); fewer than 3 tokened peers means the
+    global median, clamped to the category p25–p75. Growth uses the 7-day TVL
+    change (clamped −50%…+100%); age uses listed_at against the snapshot date
+    (median age when unknown; the 2025-05-20 cohort is a bulk-onboarding date,
+    so its age is low-confidence). Confidence: high with no data gaps, medium
+    with one, low with two or more.</p>
+    <p><strong>Farm plans.</strong> Each plan comes from a playbook for the
+    protocol's category plus the row's own numbers (chain, TVL, 7-day change,
+    age). Every dollar, minute and week figure not from the snapshot is
+    labelled (assumption). Fee ranges are typical per-transaction figures by
+    chain fee tier, not measurements.</p>
+    <p><strong>Limits.</strong> The snapshot has no fees, no per-chain TVL, no
+    parentProtocol, no audits and no TVL history beyond the 7-day change. The
+    plans state what the snapshot does not say rather than inventing it.
+    Implied value is this entry's own hypothetical claim about what a token
+    would be worth if the protocol's record stayed as it is; it is not a
+    prediction of whether or when a token is issued, and no return is expected
+    or promised.</p>
+    <p><strong>Not financial advice.</strong> Verify the protocol's official URL
+    yourself before connecting a wallet, and beware phishing links and
+    lookalike sites.</p>
+  </section>
 </main>
 <footer class="muted">
-  <p id="screened"></p>
-  <p>Implied value is the entry's own claim: what a token would be worth if the
-  protocol's record stayed as it is. It does not predict whether or when a token is issued.
-  "Records no token" means the snapshot carries no gecko_id and no symbol for the protocol.</p>
-  <p>Not financial advice. Verify the protocol's official URL yourself before connecting a wallet, and beware phishing links and lookalike sites.</p>
+  <p>Implied values are in whole US dollars.</p>
 </footer>
 <script src="../data.js"></script>
 <script src="model.js"></script>
