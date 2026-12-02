@@ -36,9 +36,11 @@ check('funnel numbers match data', ['758', '416', '342', '144', '20', '178'].eve
 check('watchlist coverage 40/40 shown', (await page.textContent('#coverage')).includes('40/40'));
 check('top 10 strip has 10 cards', (await page.$$('.topcard')).length === 10);
 check('first top card is Steakhouse Financial', (await page.textContent('.topcard b')).includes('Steakhouse'));
+check('board has a Value if launches column', (await page.$$eval('thead button', (bs) => bs.map((b) => b.textContent))).includes('Value if launches'));
+check('first board row shows value-if $90M and implied $66M', (await page.$eval('#rows tr:first-child', (e) => e.textContent)).includes('$90M') && (await page.$eval('#rows tr:first-child', (e) => e.textContent)).includes('$66M'));
 
 // Sort every column: click each header button, check the rows are ordered by that key.
-const sortKeys = ['rank', 'name', 'category', 'chains', 'tvl', 'implied', 'share', 'chg', 'data'];
+const sortKeys = ['rank', 'name', 'category', 'chains', 'tvl', 'valueif', 'implied', 'share', 'chg', 'data'];
 for (const k of sortKeys) {
   await page.click('thead button[data-sort="' + k + '"]');
   await page.waitForTimeout(80);
@@ -78,18 +80,19 @@ await page.goto(URL + '#detail=usdd');
 await page.waitForFunction(() => !document.querySelector('#detail').hidden);
 const detailText = await page.$eval('#detail', (e) => e.textContent);
 check('detail USDD shows rank 4', detailText.includes('#4 USDD'));
-check('detail USDD shows implied $55M', detailText.includes('$55M'));
+check('detail USDD shows implied $38M', detailText.includes('$38M'));
+check('detail USDD shows value-if $55M and share', detailText.includes('$55M') && detailText.includes('Share of comparables'));
 check('detail USDD shows disclosure', detailText.includes('USDD token already trades') && detailText.includes('hypothetical for the row as recorded'));
 check('detail USDD shows range chart svg', (await page.$$('#detail svg')).length === 1);
 check('detail USDD shows farm plan steps', (await page.$$('#detail ol.plan li')).length === 8);
 check('detail USDD shows tokened peers', detailText.includes('Comparable tokened peers'));
 // Prev/next from the filtered list (RWA + complete): usdd is not in that list, so prev/next
-// fall back to the full board: previous is Veda (#3), next is Nonce Capital (#5).
+// fall back to the full board: previous is Gauntlet (#3), next is Upshift (#5).
 const nav = await page.$eval('#detail .nav', (e) => e.textContent);
-check('detail nav has previous (Veda) and next (Nonce Capital)', nav.includes('Veda') && nav.includes('Nonce Capital'), nav.replace(/\s+/g, ' ').slice(0, 90));
-await page.click('#detail .nav a[href="#detail=nonce-capital"]');
-await page.waitForFunction(() => document.querySelector('#detail h2').textContent.includes('Nonce Capital'));
-check('next link opens Nonce Capital detail', true);
+check('detail nav has previous (Gauntlet) and next (Upshift)', nav.includes('Gauntlet') && nav.includes('Upshift'), nav.replace(/\s+/g, ' ').slice(0, 90));
+await page.click('#detail .nav a[href="#detail=upshift"]');
+await page.waitForFunction(() => document.querySelector('#detail h2').textContent.includes('Upshift'));
+check('next link opens Upshift detail', true);
 // Back to board keeps the filters: go back to the filtered URL, then open a detail.
 await page.goto(URL + '#filter=RWA~~complete');
 await page.waitForSelector('#rows tr');

@@ -8,8 +8,11 @@ import { readFileSync } from 'node:fs';
 
 const OUT = '/tmp/token-radar-check/out1';
 const URL = 'file://' + OUT + '/dashboard/index.html';
+const PROJ = '/home/hatch/workspace/proyek/token-radar-01';
 const R = JSON.parse(readFileSync(OUT + '/data.js', 'utf8').replace(/^window.RADAR=/, '').replace(/;\s*$/, ''));
 const B = JSON.parse(readFileSync(OUT + '/board.json', 'utf8'));
+const AUDIT = JSON.parse(readFileSync(PROJ + '/v2-audit.json', 'utf8'));
+const SHARE_AUDIT = JSON.parse(readFileSync(PROJ + '/v2b-share.json', 'utf8'));
 const bySlug = {};
 for (const r of R.rows) bySlug[r[0]] = r;
 const boardBySlug = {};
@@ -42,9 +45,9 @@ const firstRows = await page.$$eval('#rows tr', (rs) => rs.slice(0, 5).map((r) =
 let rowsOk = true;
 for (let i = 0; i < 5; i++) {
   const a = R.rows[i];
-  if (!firstRows[i].includes(a[1]) || !firstRows[i].includes(fmt(a[3])) || !firstRows[i].includes(fmt(a[6]))) rowsOk = false;
+  if (!firstRows[i].includes(a[1]) || !firstRows[i].includes(fmt(a[3])) || !firstRows[i].includes(fmt(a[18])) || !firstRows[i].includes(fmt(a[6]))) rowsOk = false;
 }
-check('1-board first 5 rows (name, TVL, implied) match data.js', rowsOk);
+check('1-board first 5 rows (name, TVL, value-if, implied) match data.js', rowsOk);
 check('1-board header counts match data.js', (await page.textContent('#counts')).includes('178 rows'));
 // --- Proof section (C3): live refit, recompute, rank order, watchlist, ledger.
 const proofText = await page.$eval('#proof-line', (e) => e.textContent);
@@ -54,12 +57,53 @@ check('proof: ranks run 1..178', proofText.includes('ranks 1..178'));
 check('proof: watchlist covered 40/40', proofText.includes('watchlist 40/40'));
 check('proof: ledger 758', proofText.includes('ledger 758'));
 check('proof: held-out error size curve vs flat median', proofText.includes('×3.40') && proofText.includes('×5.07'));
+const refitM = proofText.match(/refit ([\d.]+)s/);
+check('proof: live refit time shown and under 3s', refitM !== null && parseFloat(refitM[1]) < 3, refitM ? refitM[1] + 's' : 'no time shown');
+check('evidence heading says live refit except marked cells', (await page.textContent('#evidence-h')).includes('live refit') && (await page.textContent('#evidence-h')).includes('†'));
+const evSection = await page.$eval('#evidence', (e) => e.textContent);
+check('evidence section never claims "every number" is live', !/every number/i.test(evSection));
+check('evidence legend names both audit scripts', evSection.includes('tools/v2-audit.mjs') && evSection.includes('tools/v2b-share.mjs'));
 const evRows = await page.$$eval('#evidence-loo tr', (rs) => rs.map((r) => r.textContent));
 check('evidence table: 7 models, M2 size curve is the winner', evRows.length === 7 && evRows.some((t) => t.includes('M2 size curve')) && (await page.$eval('#evidence-loo tr.winner', (e) => e.textContent)).includes('M2'));
+// A1 live vs recorded (value ladder): M1/M2 LOO are live and equal Node's
+// loo (R.loo); M0/M3-M6 are recorded and equal the audit JSON, marked †.
+const looKeys = ['M0', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6'];
+let valLiveOk = evRows[1].includes('×' + R.loo.m1.toFixed(2)) && evRows[2].includes('×' + R.loo.m2.toFixed(2)) && !evRows[1].includes('†') && !evRows[2].includes('†');
+let valRecOk = true;
+for (const idx of [0, 3, 4, 5, 6]) {
+  const k = looKeys[idx];
+  // The page carries the audit values rounded to 3 decimals (AUDIT_EVIDENCE),
+  // so compare numerically within 0.01, not by 2-decimal strings (5.035
+  // prints as 5.04 while the full-precision audit 5.0348 prints as 5.03).
+  const nums = evRows[idx].match(/×([\d.]+)/g).map((s) => parseFloat(s.slice(1)));
+  if (nums.length !== 2 || Math.abs(nums[0] - AUDIT.looErr[k]) >= 0.01 || Math.abs(nums[1] - AUDIT.wfErr[k]) >= 0.01 || !evRows[idx].includes('†')) valRecOk = false;
+}
+check('value ladder: M1/M2 live and equal Node loo, no dagger', valLiveOk, 'M1 ' + R.loo.m1.toFixed(2) + ' M2 ' + R.loo.m2.toFixed(2));
+check('value ladder: M0/M3-M6 recorded, equal the audit, marked †', valRecOk);
 const shRows = await page.$$eval('#evidence-share tr', (rs) => rs.map((r) => r.textContent));
 check('share ladder: 6 models, S3 is the winner', shRows.length === 6 && shRows.some((t) => t.includes('S3 + growth')) && (await page.$eval('#evidence-share tr.winner', (e) => e.textContent)).includes('S3'));
 check('share ladder: S3 Brier values match the audit', shRows[3].includes('0.209') && shRows[3].includes('0.224'));
 check('share ladder: S4 dropped, S5 not reached', shRows[4].includes('dropped') && shRows[5].includes('not reached'));
+// A1 live vs recorded (share ladder): S0-S3 CV/WF are live and equal the
+// audit Brier to 3 decimals; S4-S5 are recorded, marked †; every Sign cell
+// is recorded (bootstrap), marked †.
+let shLiveOk = true;
+for (let s = 0; s <= 3; s++) {
+  if (!shRows[s].includes(SHARE_AUDIT.cv[s].brier.toFixed(3)) || !shRows[s].includes(SHARE_AUDIT.wf[s].brier.toFixed(3))) shLiveOk = false;
+  const cells = shRows[s].split('\t');
+  if (shRows[s].slice(0, shRows[s].indexOf('/100') > 0 ? shRows[s].indexOf('/100') : shRows[s].length).includes('†')) shLiveOk = false;
+}
+check('share ladder: S0-S3 live Brier equal the audit to 3 decimals, no dagger on CV/WF', shLiveOk);
+let shRecOk = true;
+for (let s = 4; s <= 5; s++) {
+  if (!shRows[s].includes(SHARE_AUDIT.cv[s].brier.toFixed(3)) || !shRows[s].includes(SHARE_AUDIT.wf[s].brier.toFixed(3)) || !shRows[s].includes('†')) shRecOk = false;
+}
+check('share ladder: S4-S5 recorded, equal the audit, marked †', shRecOk);
+let signOk = true;
+for (let s = 1; s <= 5; s++) {
+  if (!shRows[s].includes(SHARE_AUDIT.boot[s].same + '/100†')) signOk = false;
+}
+check('share ladder: every Sign count recorded from the audit, marked †', signOk);
 const covRows = await page.$$eval('#evidence-cov tr', (rs) => rs.map((r) => r.textContent));
 check('coverage table: 50% and 80% intervals shown', covRows.length === 2 && covRows[0].includes('50%') && covRows[1].includes('80%'));
 
@@ -68,14 +112,17 @@ check('coverage table: 50% and 80% intervals shown', covRows.length === 2 && cov
 await page.goto(URL + '#detail=veda');
 await page.waitForFunction(() => !document.querySelector('#detail').hidden);
 const d = bySlug['veda'];
+const vedaRank = R.rows.indexOf(d) + 1;
 const dt = await page.$eval('#detail', (e) => e.textContent);
-check('2-detail rank + name', dt.includes('#3 Veda'));
+check('2-detail rank + name', dt.includes('#' + vedaRank + ' Veda'), 'rank ' + vedaRank);
 check('2-detail TVL', dt.includes(fmt(d[3])), fmt(d[3]));
-check('2-detail implied + range', dt.includes(fmt(d[6])) && dt.includes(fmt(d[7])) && dt.includes(fmt(d[8])));
+check('2-detail value-if, implied + range', dt.includes(fmt(d[18])) && dt.includes(fmt(d[6])) && dt.includes(fmt(d[7])) && dt.includes(fmt(d[8])));
 check('2-detail size curve (slope + intercept + ratio)', dt.includes(R.fit.b.toFixed(2)) && dt.includes(R.fit.a.toFixed(2)) && dt.includes(String(d[11])));
-check('2-detail growth and age shown as context, not value terms', dt.includes('context') && dt.includes('not priced in'));
-check('2-detail share shown with both factors', dt.includes(Math.round(d[17] * 100) + '%') && dt.includes('Share of comparables'));
-check('2-detail share-weighted figure shown, not used as the value', dt.includes('Share-weighted figure') && dt.includes('shown, not used'));
+check('2-detail share with coefficients and per-term held-out Brier', dt.includes('Share of comparables') && dt.includes('Brier fell in both tests') && dt.includes('0.249') && dt.includes('0.209'));
+check('2-detail share uncertainty from the bootstrap', dt.includes('Share uncertainty') && dt.includes('±') && dt.includes('100 seeded bootstrap refits'));
+check('2-detail implied = value x share, cohort average', dt.includes('Implied value') && dt.includes(fmt(d[18]) + ' × ' + Math.round(d[17] * 100) + '%') && dt.includes('cohort average'));
+check('2-detail range wording (D19: coverage measured for value-if only)', dt.includes('Coverage was measured for the value-if-launched range only') && dt.includes('No coverage was measured for the product range itself'));
+check('2-detail shows nothing only to disclaim it', !dt.includes('shown, not used') && !dt.includes('does NOT multiply'));
 check('2-detail data check complete, no confidence word', dt.includes('Data check') && dt.includes('complete') && !dt.includes('confidence: high'));
 check('2-detail farm plan first step matches data.js', dt.includes(d[13][0].slice(0, 60)));
 check('2-detail board.json implied agrees with data.js', boardBySlug['veda'].implied_value_usd === d[6]);
@@ -100,6 +147,8 @@ const excludedTotal = c.excluded.category + c.excluded.word + c.excluded.exchang
 check('judge note: 178 protocols', judge.includes(R.rows.length + ' protocols'));
 check('judge note: snapshot as_of', judge.includes(R.as_of));
 check('judge note: size-curve slope b = 0.52', judge.includes('b = 0.52') && Math.abs(R.fit.b - 0.52) < 0.01);
+check('judge note: three numbers, implied = value x share', judge.includes('Implied value = value × share'));
+check('judge note: live vs recorded with dagger and audit scripts', judge.includes('marked †') && judge.includes('tools/v2-audit.mjs') && judge.includes('tools/v2b-share.mjs'));
 check('judge note: funnel numbers', [c.protocols, c.tokSet, c.protocols - c.tokSet, excludedTotal, c.heldOut, c.board].every((n) => judge.includes(String(n))) && judge.includes('Watchlist 40/40'));
 const rwaCompleteCount = R.rows.filter((a) => a[2] === 'RWA' && a[9] === 'complete').length;
 check('judge note: filtered row count', judge.includes('RWA + data complete: ' + rwaCompleteCount + ' rows'), rwaCompleteCount + ' rows');
@@ -114,10 +163,12 @@ check('judge note: detail row matches the V2-B1 rule', detailRow !== null && jud
 // --- A1: methodology parameters in index.html match model.js PARAMS and data.js.
 const method = await page.$eval('#method', (e) => e.textContent);
 const params = await page.evaluate(() => window.RadarModel.PARAMS);
-check('methodology: size curve (OLS, slope below 1)', method.includes('ln(implied)') && method.includes('ordinary least squares') && R.fit.b < 1);
-check('methodology: range is central 50% of leave-one-out residuals', method.includes('central 50%') && method.includes('leave-one-out'));
-check('methodology: growth and age do not enter the value', method.includes('do not enter the value'));
-check('methodology: share does NOT multiply into the value', method.includes('does NOT multiply into the implied value') && method.includes('does not predict whether or when a token is issued'));
+check('methodology: size curve (OLS, slope below 1)', method.includes('ln(value if launches)') && method.includes('ordinary least squares') && R.fit.b < 1);
+check('methodology: range is central 50% of leave-one-out residuals, times the share', method.includes('central 50%') && method.includes('leave-one-out') && method.includes('multiplied by the share'));
+check('methodology: three numbers named plainly, implied = value x share', method.includes('Implied value (value × share)') && method.includes('Value if a token launches') && method.includes('Share of comparables that record a token'));
+check('methodology: RULES sentence quoted (does not predict whether or when)', method.includes('does not predict whether or when a token is issued') && method.includes('what a token would be worth if the protocol'));
+check('methodology: cohort average, counting no-token as zero', method.includes('cohort average') && method.includes('counting those that record no token as zero'));
+check('methodology: range coverage measured for value-if only (D19)', method.includes('Coverage was measured for the value-if-launched range only') && method.includes('no coverage was measured for the product range itself'));
 check('methodology: share is a cross-section, not a hazard', method.includes('cross-section, not a hazard') && method.includes('tracking date, not a launch date'));
 check('methodology: data-check label replaces the confidence word', method.includes('data-check label instead of a confidence word'));
 check('methodology: farm plans live in tools/playbooks.mjs', method.includes('tools/playbooks.mjs'));

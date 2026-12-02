@@ -1,11 +1,11 @@
 // model.js: valuation + share. Same file for page and main.ts. Farm plans
 // live in tools/playbooks.mjs (main.ts passes them in as params.stepsFn);
 // the page reads the finished steps from data.js, never generates them.
-// Implied value = what a token would be worth if the record stayed as
-// it is. ln(implied) = a + b * ln(TVL/100M), OLS on the 128 tokens that
-// trade; b < 1, so value grows slower than TVL. Range = central 50% of
-// the leave-one-out residuals. Growth, years listed, chain count and
-// category were tested; none lowered held-out error.
+// Implied value = value if a token launches x share of comparables that
+// record a token. Value if launches: ln(v) = a + b * ln(TVL/100M), OLS on
+// the 128 tokens that trade; b < 1, so value grows slower than TVL. Range
+// = central 50% of the leave-one-out residuals of the value-if, times the
+// share. Share: logistic on 442 protocols (years, ln TVL, 7-day growth).
 (function () {
   'use strict';
   var DEFAULTS = {
@@ -202,6 +202,85 @@
     if (fit.stage >= 4) z += fit.offsets[r.category] || 0;
     return sigmoid(z);
   }
+  // Seeded generator (mulberry32), deterministic. Same scheme as the audit
+  // (tools/v2b-share.mjs): CV shuffles slug-sorted rows once with seed
+  // 20261202 and takes fold i % 10; bootstrap resamples with seeds 2000+.
+  function mulberry(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function brierOf(preds, ys) {
+    var s = 0;
+    for (var i = 0; i < ys.length; i++) s += (preds[i] - ys[i]) * (preds[i] - ys[i]);
+    return s / ys.length;
+  }
+  // Live 10-fold CV Brier for stages 0..3 (audit scheme, see above).
+  function shareCV(train, maxStage) {
+    var rows = train.slice().sort(function (a, b) { return a.slug < b.slug ? -1 : (a.slug > b.slug ? 1 : 0); });
+    var sh = rows.slice(), r = mulberry(20261202);
+    for (var i = sh.length - 1; i > 0; i--) { var j = Math.floor(r() * (i + 1)); var t = sh[i]; sh[i] = sh[j]; sh[j] = t; }
+    var foldOf = {};
+    for (var k = 0; k < sh.length; k++) foldOf[sh[k].slug] = k % 10;
+    var out = [];
+    for (var stage = 0; stage <= maxStage; stage++) {
+      var preds = {}, f;
+      for (f = 0; f < 10; f++) {
+        var tr = rows.filter(function (x) { return foldOf[x.slug] !== f; });
+        var te = rows.filter(function (x) { return foldOf[x.slug] === f; });
+        if (stage === 0) {
+          var prev = tr.filter(function (x) { return x.y === 1; }).length / tr.length;
+          for (var q = 0; q < te.length; q++) preds[te[q].slug] = prev;
+        } else {
+          var m = fitShare(tr, stage);
+          for (var q2 = 0; q2 < te.length; q2++) preds[te[q2].slug] = shareOf(m, te[q2]);
+        }
+      }
+      out.push(brierOf(rows.map(function (x) { return preds[x.slug]; }), rows.map(function (x) { return x.y; })));
+    }
+    return out;
+  }
+  // Live walk-forward Brier for stages 0..3: listed rows sorted by listed
+  // date (slug tiebreak), train earlier half, test later half.
+  function shareWF(train, maxStage) {
+    var dated = train.filter(function (x) { return x.listed !== null; })
+      .sort(function (a, b) { return a.listed < b.listed ? -1 : (a.listed > b.listed ? 1 : (a.slug < b.slug ? -1 : (a.slug > b.slug ? 1 : 0))); });
+    var half = Math.floor(dated.length / 2);
+    var tr = dated.slice(0, half), te = dated.slice(half);
+    var out = [];
+    for (var stage = 0; stage <= maxStage; stage++) {
+      var ps;
+      if (stage === 0) {
+        var prev = tr.filter(function (x) { return x.y === 1; }).length / tr.length;
+        ps = te.map(function () { return prev; });
+      } else {
+        var m = fitShare(tr, stage);
+        ps = te.map(function (x) { return shareOf(m, x); });
+      }
+      out.push(brierOf(ps, te.map(function (x) { return x.y; })));
+    }
+    return out;
+  }
+  // Bootstrap IQR of the share for every candidate (100 seeded refits of
+  // the stage-3 share model, seeds 2000..2099, same scheme as the audit).
+  // Runs at build time in main.ts; the page reads the stored [q25, q75].
+  function shareBoot(train, cands) {
+    var acc = cands.map(function () { return []; });
+    for (var b = 0; b < 100; b++) {
+      var r = mulberry(2000 + b), sample = [];
+      for (var i = 0; i < train.length; i++) sample.push(train[Math.floor(r() * train.length)]);
+      var m = fitShare(sample, 3);
+      for (var c = 0; c < cands.length; c++) acc[c].push(shareOf(m, cands[c]));
+    }
+    return acc.map(function (ps) {
+      var s = sortedNums(ps);
+      return [quantile(s, 0.25), quantile(s, 0.75)];
+    });
+  }
   // Share ladder: audit values (tools/v2b-share.mjs). The page refits each
   // row's share live from the same fit; only this table's Brier/sign numbers
   // are carried from the audit, like the value ladder's M0/M3-M6 rows.
@@ -273,10 +352,9 @@
       var q = candidates[s];
       var reasons = [], flags = [];
       var pred = predictSize(fit, q.tvl_usd);
-      var implied = Math.max(1, Math.round(pred));
-      var low = Math.max(1, Math.round(pred * Math.exp(q25)));
-      var high = Math.max(implied, Math.round(pred * Math.exp(q75)));
-      var ratio = Math.round((implied / q.tvl_usd) * 10000) / 10000;
+      var valueIf = Math.max(1, Math.round(pred));
+      var vLow = Math.max(1, Math.round(pred * Math.exp(q25)));
+      var vHigh = Math.max(valueIf, Math.round(pred * Math.exp(q75)));
       var chg = (typeof q.change_7d === 'number') ? q.change_7d : null;
       if (chg === null) reasons.push('change-unknown');
       if (chg !== null && Math.abs(chg) >= params.extremeMovePct) reasons.push('extreme-7d-move');
@@ -287,11 +365,19 @@
       if (q.listed_at === params.cohortDate) { reasons.push('age-low-confidence'); flags.push('age-low-confidence'); }
       if (watchlist[q.slug]) flags.push('watchlist');
       var chains = (q.chains || []).slice().sort();
-      var share = shareOf(shareFit, { tvl: q.tvl_usd, ageDays: (ageKnown && q.listed_at !== params.cohortDate) ? ageDays : null, chg: chg, nchains: chains.length, category: q.category });
+      var share = Math.round(shareOf(shareFit, { tvl: q.tvl_usd, ageDays: (ageKnown && q.listed_at !== params.cohortDate) ? ageDays : null, chg: chg, nchains: chains.length, category: q.category }) * 10000) / 10000;
+      // Implied value = value if a token launches x share of comparables
+      // that record a token (the cohort average, D18). The range is the
+      // value-if range times the same share (D19).
+      var implied = Math.max(1, Math.round(valueIf * share));
+      var low = Math.max(1, Math.round(vLow * share));
+      var high = Math.max(implied, Math.round(vHigh * share));
+      var ratio = Math.round((valueIf / q.tvl_usd) * 10000) / 10000;
       var dataLabel = reasons.length ? reasons.map(function (x) { return DATA_WORDS[x] || x; }).join(' + ') : 'complete';
       scored.push({
         slug: q.slug, name: q.name, category: q.category, tvl: q.tvl_usd, chg: chg,
         ageDays: ageKnown ? ageDays : null, listed: q.listed_at, chains: chains,
+        valueIf: valueIf, vLow: vLow, vHigh: vHigh,
         implied: implied, low: low, high: high, data: dataLabel, share: share, reasons: reasons, flags: flags,
         ratio: ratio
       });
@@ -301,6 +387,8 @@
       if (b.tvl !== a.tvl) return b.tvl - a.tvl;
       return a.slug < b.slug ? -1 : (a.slug > b.slug ? 1 : 0);
     });
+    var bootRows = scored.map(function (row) { return { tvl: row.tvl, ageDays: (row.ageDays !== null && row.listed !== params.cohortDate) ? row.ageDays : null, chg: row.chg, nchains: row.chains.length, category: row.category }; });
+    var boot = shareBoot(shareRows, bootRows);
     var rows = [], radarRows = [];
     for (var r = 0; r < scored.length; r++) {
       var row = scored[r];
@@ -308,7 +396,7 @@
       var plan = params.stepsFn(row, snapshot.as_of);
       row.steps = plan.steps;
       rows.push({ slug: row.slug, name: row.name, rank: row.rank, implied_value_usd: row.implied, farm_steps: row.steps });
-      radarRows.push([row.slug, row.name, row.category, row.tvl, row.chg, row.ageDays, row.implied, row.low, row.high, row.data, row.flags.join(','), row.ratio, row.reasons.join(','), row.steps, plan.effort, row.chains.length, row.chains.slice().sort(), Math.round(row.share * 10000) / 10000]);
+      radarRows.push([row.slug, row.name, row.category, row.tvl, row.chg, row.ageDays, row.implied, row.low, row.high, row.data, row.flags.join(','), row.ratio, row.reasons.join(','), row.steps, plan.effort, row.chains.length, row.chains.slice().sort(), row.share, row.valueIf, row.vLow, row.vHigh, Math.round(boot[r][0] * 10000) / 10000, Math.round(boot[r][1] * 10000) / 10000]);
     }
     var heldRows = [];
     for (var h = 0; h < held.length; h++) heldRows.push([held[h].slug, held[h].name, held[h].category, held[h].tvl_usd]);
@@ -343,5 +431,5 @@
       stats: { board: rows.length, topImplied: scored.length ? scored[0].implied : 0, fallbackAge: Math.round(fbAge) }
     };
   }
-  globalThis.RadarModel = { PARAMS: DEFAULTS, buildBoard: buildBoard, fmtUsd: fmtUsd, prodExcl: prodExcl, noToken: noToken, heldOut: heldOut, HELD_OUT_REASON: HELD_OUT_REASON, tokTable: tokTable, fitSizeCurve: fitSizeCurve, predictSize: predictSize, looStats: looStats, wfCov: wfCov, quantile: quantile, median: median, fitShare: fitShare, shareOf: shareOf };
+  globalThis.RadarModel = { PARAMS: DEFAULTS, buildBoard: buildBoard, fmtUsd: fmtUsd, prodExcl: prodExcl, noToken: noToken, heldOut: heldOut, HELD_OUT_REASON: HELD_OUT_REASON, tokTable: tokTable, fitSizeCurve: fitSizeCurve, predictSize: predictSize, looStats: looStats, wfCov: wfCov, quantile: quantile, median: median, fitShare: fitShare, shareOf: shareOf, shareCV: shareCV, shareWF: shareWF, shareBoot: shareBoot };
 })();

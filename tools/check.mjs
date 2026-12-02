@@ -162,6 +162,7 @@ const dashSrc = ['index.html', 'app.js', 'app.css', 'model.js'].map((f) => readF
 const banned = ['has no token', 'will launch', 'will issue', 'expected return', 'guaranteed', 'airdrop'];
 const foundBanned = banned.filter((b) => dashSrc.toLowerCase().includes(b));
 check('wording audit: no banned phrasing in dashboard source', foundBanned.length === 0, foundBanned.join(', ') || 'clean');
+check('wording audit: no "every number" claim (A1: some cells are recorded)', !/every number/i.test(dashSrc), '');
 check('wording audit: "records no token" used, NFA line present', dashSrc.includes('records no token') && dashSrc.includes('Not financial advice'), '');
 // 4d. Disclosures (D6): both rows disclosed, outside the value path (object in app.js).
 const discOk = appSrc.includes("'bittensor-dtao'") && appSrc.includes("'usdd'") && appSrc.includes('already trades') && appSrc.includes('never feed the valuation');
@@ -171,6 +172,23 @@ for (const r of radar.rows) {
   if (!(r[7] <= r[6] && r[6] <= r[8])) badRange++;
 }
 check('range contains the point estimate (low <= implied <= high)', badRange === 0, badRange + ' bad of ' + radar.rows.length);
+// V2-B2 product (D18/D19): implied = value-if x share, range = value-if
+// range x share, value-if = the size curve at the row's TVL, and the
+// bootstrap IQR brackets the share. Shares are stored rounded to 4 dp and
+// the product is computed from the rounded share, so the identities are exact.
+let badProduct = 0, badValueIf = 0, badBoot = 0;
+const fitV = radar.fit;
+for (const r of radar.rows) {
+  if (Math.round(r[18] * r[17]) !== r[6]) badProduct++;
+  if (Math.round(r[19] * r[17]) !== r[7]) badProduct++;
+  if (Math.round(r[20] * r[17]) !== r[8]) badProduct++;
+  const pred = Math.exp(fitV.a + fitV.b * Math.log(r[3] / 1e8));
+  if (Math.abs(r[18] - pred) > 1) badValueIf++;
+  if (!(r[21] <= r[17] && r[17] <= r[22] && r[21] > 0 && r[22] < 1)) badBoot++;
+}
+check('implied = value-if x share, range = value-if range x share (D18/D19)', badProduct === 0, badProduct + ' bad');
+check('value-if matches the size curve at the row TVL', badValueIf === 0, badValueIf + ' bad');
+check('share bootstrap IQR brackets the share (D19)', badBoot === 0, badBoot + ' bad');
 // A2 (Phase 6): a 7-day move of at least the extreme threshold must carry the
 // reason. V2-B1: the data-check label (field 9) must follow the reasons
 // (field 12) through the model's DATA_WORDS, or be 'complete' with no reasons;

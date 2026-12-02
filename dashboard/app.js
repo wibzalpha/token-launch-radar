@@ -1,7 +1,9 @@
 // app.js: rendering only. Numbers come from window.RADAR (data.js).
-// Row: 0 slug, 1 name, 2 cat, 3 tvl, 4 chg, 5 age, 6 implied, 7 low,
-// 8 high, 9 data check, 10 flags, 11 ratio, 12 reasons, 13 steps, 14 effort,
-// 15 nchains, 16 chains, 17 share of comparables that record a token.
+// Row: 0 slug, 1 name, 2 cat, 3 tvl, 4 chg, 5 age, 6 implied (= value if
+// launches x share), 7 low, 8 high, 9 data check, 10 flags, 11 ratio
+// (value-if/TVL), 12 reasons, 13 steps, 14 effort, 15 nchains, 16 chains,
+// 17 share, 18 value if launches, 19 value-if low, 20 value-if high,
+// 21 share bootstrap q25, 22 share bootstrap q75.
 (function () {
   'use strict';
   var R = window.RADAR;
@@ -34,8 +36,9 @@
   }).join('');
   $('coverage').textContent = 'Watchlist ' + c.watchlistOnBoard + '/' + c.watchlist + '.';
   var gaps = R.rows.filter(function (a) { return a[9] !== 'complete'; }).length;
-  $('conf-note').textContent = 'Value = TVL through a fitted size curve (mcap ∝ TVL^' + R.fit.b.toFixed(2) + ', fitted on ' + R.fit.n + ' tokened protocols). ' + gaps + ' of ' + R.rows.length + ' rows have a data gap; the range carries the uncertainty, not a confidence word. Age, 7-day growth and TVL also set the share in the next column, but the share does not multiply into the value: this entry does not predict whether a token is issued.';
+  $('conf-note').textContent = 'Implied value = value if a token launches × share of comparables that record a token (the cohort average, counting protocols with no token as zero; not a launch probability). Value if launches = TVL through a fitted size curve (mcap ∝ TVL^' + R.fit.b.toFixed(2) + ', fitted on ' + R.fit.n + ' tokened protocols). ' + gaps + ' of ' + R.rows.length + ' rows have a data gap; the range carries the uncertainty, not a confidence word. Age, 7-day growth and TVL set the share; the share is read from a cross-section, not a hazard.';
   var M = window.RadarModel;
+  var liveLadder = null; // live refit results, for the detail view's share row
   function liveProof() {
     var toks = R.fitTokens.map(function (ft) { return { tvl: ft[0], mcap: ft[1], ageDays: ft[2], slug: ft[3] }; });
     var liveFit = M.fitSizeCurve(toks);
@@ -44,14 +47,31 @@
     var lq25 = M.quantile(rs, 0.25), lq75 = M.quantile(rs, 0.75);
     var lq10 = M.quantile(rs, 0.10), lq90 = M.quantile(rs, 0.90);
     var liveWf = M.wfCov(toks, lq25, lq75, lq10, lq90);
+    // Live walk-forward multiplicative error for M1/M2 (fit earlier half,
+    // test later half): the same split wfCov uses, as error not coverage.
+    var dated = toks.filter(function (t) { return t.ageDays !== null; })
+      .sort(function (a, b) { return b.ageDays - a.ageDays || (a.slug < b.slug ? -1 : 1); });
+    var half = Math.floor(dated.length / 2);
+    var tr = dated.slice(0, half), te = dated.slice(half);
+    var trFit = M.fitSizeCurve(tr);
+    var trMed = M.median(tr.map(function (t) { return t.mcap / t.tvl; }));
+    var e2 = [], e1 = [];
+    for (var ti = 0; ti < te.length; ti++) {
+      var pp2 = M.predictSize(trFit, te[ti].tvl), pp1 = te[ti].tvl * trMed;
+      e2.push(Math.max(pp2 / te[ti].mcap, te[ti].mcap / pp2));
+      e1.push(Math.max(pp1 / te[ti].mcap, te[ti].mcap / pp1));
+    }
+    var wfM2 = M.median(e2), wfM1 = M.median(e1);
     var shRows = R.shareTokens.map(function (st) { return { tvl: st[0], ageDays: st[1], chg: st[2], nchains: st[3], category: st[4], y: st[5], listed: st[6], slug: st[7] }; });
     var liveShare = M.fitShare(shRows, 3);
+    var liveShareCV = M.shareCV(shRows, 3);
+    var liveShareWF = M.shareWF(shRows, 3);
     var ladder = R.shareLadder;
     var shBySlug = {};
     shRows.forEach(function (r) { shBySlug[r.slug] = r; });
     var match = 0, shareMatch = 0, ordered = true, prev = Infinity;
     for (var i = 0; i < R.rows.length; i++) {
-      if (Math.round(M.predictSize(liveFit, R.rows[i][3])) === R.rows[i][6]) match++;
+      if (Math.round(M.predictSize(liveFit, R.rows[i][3])) === R.rows[i][18]) match++;
       if (Math.round(M.shareOf(liveShare, shBySlug[R.rows[i][0]]) * 10000) / 10000 === R.rows[i][17]) shareMatch++;
       if (R.rows[i][6] > prev) ordered = false;
       prev = R.rows[i][6];
@@ -63,28 +83,42 @@
       match: match, total: R.rows.length, ordered: ordered, shareMatch: shareMatch,
       watchOk: R.counts.watchlistOnBoard === 40 && R.counts.watchlist === 40,
       ledgerOk: ledger === R.counts.protocols, ledger: ledger,
-      m2: liveLoo.m2, m1: liveLoo.m1, wfCov50: liveWf.cov50, wfCov80: liveWf.cov80,
+      m2: liveLoo.m2, m1: liveLoo.m1, wfM2: wfM2, wfM1: wfM1, wfCov50: liveWf.cov50, wfCov80: liveWf.cov80,
       looCov50: cov(lq25, lq75), looCov80: cov(lq10, lq90),
-      ladder: ladder, shareFit: liveShare
+      ladder: ladder, shareFit: liveShare, shareCV: liveShareCV, shareWF: liveShareWF
     };
   }
   function renderProof() {
+    var t0 = performance.now();
     var p = liveProof();
+    liveLadder = p;
+    var ms = performance.now() - t0;
+    window.__proofMs = ms;
     var ev = R.evidence;
     function pc(x) { return Math.round(x * 100) + '%'; }
-    $('proof-line').innerHTML = '<b>' + p.match + '/' + p.total + '</b> values · <b>' + p.shareMatch + '/' + p.total + '</b> shares · ranks 1..' + p.total + ' ✓ · watchlist 40/40 ✓ · ledger ' + p.ledger + ' ✓ · LOO <b>×' + p.m2.toFixed(2) + ' vs ×' + p.m1.toFixed(2) + '</b> · range <b>' + pc(p.wfCov50) + ' (stated 50%)</b>';
-    var rows = [['M0 v1 model', ev.loo.M0, ev.wf.M0], ['M1 flat median', ev.loo.M1, ev.wf.M1],
-      ['M2 size curve', ev.loo.M2, ev.wf.M2], ['M3 + category', ev.loo.M3, ev.wf.M3],
-      ['M4 + 7-day growth', ev.loo.M4, ev.wf.M4], ['M5 + years listed', ev.loo.M5, ev.wf.M5],
-      ['M6 + chain count', ev.loo.M6, ev.wf.M6]];
+    $('proof-line').innerHTML = '<b>' + p.match + '/' + p.total + '</b> value-if · <b>' + p.shareMatch + '/' + p.total + '</b> shares · ranks 1..' + p.total + ' ✓ · watchlist 40/40 ✓ · ledger ' + p.ledger + ' ✓ · LOO <b>×' + p.m2.toFixed(2) + ' vs ×' + p.m1.toFixed(2) + '</b> · range <b>' + pc(p.wfCov50) + ' (stated 50%)</b> · refit ' + (ms / 1000).toFixed(2) + 's';
+    // Value ladder: M1 and M2 are refitted live here (m1/m2 from the live
+    // LOO); M0 and M3-M6 are recorded audit values, marked with a dagger.
+    var rows = [['M0 v1 model', ev.loo.M0, ev.wf.M0, true], ['M1 flat median', p.m1, p.wfM1, false],
+      ['M2 size curve', p.m2, p.wfM2, false], ['M3 + category', ev.loo.M3, ev.wf.M3, true],
+      ['M4 + 7-day growth', ev.loo.M4, ev.wf.M4, true], ['M5 + years listed', ev.loo.M5, ev.wf.M5, true],
+      ['M6 + chain count', ev.loo.M6, ev.wf.M6, true]];
     $('evidence-loo').innerHTML = rows.map(function (r) {
-      return '<tr' + (r[0].indexOf('M2') === 0 ? ' class="winner"' : '') + '><td>' + r[0] + '</td><td class="num">×' + r[1].toFixed(2) + '</td><td class="num">×' + r[2].toFixed(2) + '</td></tr>';
+      var dag = r[3] ? '†' : '';
+      return '<tr' + (r[0].indexOf('M2') === 0 ? ' class="winner"' : '') + '><td>' + r[0] + '</td><td class="num">×' + r[1].toFixed(2) + dag + '</td><td class="num">×' + r[2].toFixed(2) + dag + '</td></tr>';
     }).join('');
     $('evidence-note').textContent = 'Median multiplicative error on held-out tokens (lower is better); walk-forward fit on ' + ev.wfTrain + ' earlier, test on ' + ev.wfTest + ' later.';
     var sl = p.ladder.rows;
     var slNames = ['S0 base', 'S1 + years', 'S2 + ln TVL', 'S3 + growth', 'S4 + category', 'S5 + chains'];
+    // Share ladder: S0-S3 CV/WF Brier are refitted live here; S4-S5 are
+    // recorded (dagger). The Sign column is recorded for every row: the
+    // bootstrap sign counts (100 refits) are too heavy to run on page load.
     $('evidence-share').innerHTML = sl.map(function (r) {
-      return '<tr' + (r.stage === p.ladder.winner ? ' class="winner"' : '') + '><td>' + slNames[r.stage] + '</td><td class="num">' + r.cvBrier.toFixed(3) + '</td><td class="num">' + r.wfBrier.toFixed(3) + '</td><td class="num">' + (r.sign === null ? '—' : r.sign + '/100') + '</td><td>' + r.verdict + '</td></tr>';
+      var live = r.stage <= 3;
+      var cv = live ? p.shareCV[r.stage] : r.cvBrier;
+      var wf = live ? p.shareWF[r.stage] : r.wfBrier;
+      var dag = live ? '' : '†';
+      return '<tr' + (r.stage === p.ladder.winner ? ' class="winner"' : '') + '><td>' + slNames[r.stage] + '</td><td class="num">' + cv.toFixed(3) + dag + '</td><td class="num">' + wf.toFixed(3) + dag + '</td><td class="num">' + (r.sign === null ? '—' : r.sign + '/100†') + '</td><td>' + r.verdict + '</td></tr>';
     }).join('');
     var sf = p.shareFit;
     $('share-note').textContent = 'Logistic on ' + R.shareTokens.length + ' protocols; walk-forward ' + p.ladder.wfTrain + ' earlier / ' + p.ladder.wfN + ' later. Coefficients: intercept ' + sf.beta[0].toFixed(2) + ', years ' + sf.beta[1].toFixed(2) + ', ln TVL ' + sf.beta[2].toFixed(2) + ', growth ' + sf.beta[3].toFixed(2) + '. Median years ' + sf.medY.toFixed(2) + '. Kept only if the Brier fell in both tests and the sign held in ≥90/100 refits.';
@@ -96,6 +130,7 @@
   $('top10-list').innerHTML = R.rows.slice(0, 10).map(function (a) {
     return '<button type="button" class="topcard" data-slug="' + a[0] + '"><b>' + esc(a[1]) + '</b>' +
       '<span class="cat">' + esc(a[2]) + '</span><span class="val">' + fmt(a[6]) + '</span>' +
+      '<span class="rng">if launches ' + fmt(a[18]) + '</span>' +
       '<span class="rng">' + fmt(a[7]) + '–' + fmt(a[8]) + '</span>' + badge('share ' + sharePct(a)) +
       '<span class="rng">Effort: ' + esc(a[14]) + '</span></button>';
   }).join('');
@@ -145,7 +180,7 @@
       return true;
     });
   }
-  var SORT_IDX = { name: 1, category: 2, chains: 15, tvl: 3, implied: 6, chg: 4, share: 17 };
+  var SORT_IDX = { name: 1, category: 2, chains: 15, tvl: 3, implied: 6, valueif: 18, chg: 4, share: 17 };
   function sortKey(a, k) {
     if (k === 'rank') return R.rows.indexOf(a);
     if (k === 'data') return a[9];
@@ -165,7 +200,7 @@
       var rank = R.rows.indexOf(a) + 1;
       return '<tr><td class="num">' + rank + '</td><td><a href="#detail=' + a[0] + '">' + esc(a[1]) + '</a>' +
         (a[10].indexOf('watchlist') >= 0 ? ' ★' : '') + '</td><td>' + esc(a[2]) + '</td><td class="num">' + a[15] + '</td>' +
-        '<td class="num">' + fmt(a[3]) + '</td><td class="num">' + fmt(a[6]) + bar(a) + '</td><td class="num">' + sharePct(a) + '</td>' +
+        '<td class="num">' + fmt(a[3]) + '</td><td class="num">' + fmt(a[18]) + '</td><td class="num">' + fmt(a[6]) + bar(a) + '</td><td class="num">' + sharePct(a) + '</td>' +
         '<td class="num">' + pct(a[4]) + '</td><td>' + esc(a[9]) + '</td></tr>';
     }).join('');
     $('noshow').hidden = list.length > 0;
@@ -224,23 +259,27 @@
     var peers = allPeers.filter(function (p) { return !sameProject(a, p[0]); });
     var peerText = peers.length ? peers.map(function (p) { return esc(p[0]) + ' — mcap ' + fmt(p[1]); }).join('; ') :
       (allPeers.length ? 'No tokened peer is shown for this row.' : 'No tokened peer in this category records a valid market cap.');
-    var shareW = Math.max(1, Math.round(a[6] * a[17]));
+    var sf = liveLadder ? liveLadder.shareFit : R.shareFit;
+    var slCv = liveLadder ? liveLadder.shareCV : R.shareLadder.rows.map(function (r) { return r.cvBrier; });
+    var slWf = liveLadder ? liveLadder.shareWF : R.shareLadder.rows.map(function (r) { return r.wfBrier; });
+    var pm = Math.round((a[22] - a[21]) / 2 * 100);
+    var wf50 = Math.round((liveLadder ? liveLadder.wfCov50 : R.wfCov.cov50) * 100);
+    var wf80 = Math.round((liveLadder ? liveLadder.wfCov80 : R.wfCov.cov80) * 100);
     el.innerHTML = '<h2>#' + rank + ' ' + esc(a[1]) + '</h2>' +
       '<p class="muted">' + esc(a[2]) + ' · ' + a[15] + ' chain' + (a[15] > 1 ? 's' : '') + ': ' + esc(a[16].join(', ')) + '</p>' +
-      '<div class="kv">' + [['TVL', fmt(a[3])], ['Implied value', fmt(a[6])],
-      ['Range', fmt(a[7]) + '–' + fmt(a[8])], ['Share', sharePct(a)],
+      '<div class="kv">' + [['TVL', fmt(a[3])], ['Value if a token launches', fmt(a[18])], ['Share of comparables', sharePct(a)],
+      ['Implied value', fmt(a[6])], ['Range', fmt(a[7]) + '–' + fmt(a[8])],
       ['Data check', a[9]], ['7-day change', pct(a[4])], ['Age', a[5] === null ? 'unknown' : a[5] + 'd']].map(function (kv) {
         return '<div><span>' + kv[0] + '</span><b>' + kv[1] + '</b></div>';
       }).join('') + '</div>' +
       '<h3>Valuation breakdown</h3>' + rangeChart(a) +
       '<dl>' + [['TVL', fmt(a[3]) + ' (snapshot figure)'],
-      ['Size curve', 'ln(implied) = ' + R.fit.a.toFixed(2) + ' + ' + R.fit.b.toFixed(2) + ' × ln(TVL/$100M), fitted on ' + R.fit.n + ' tokened protocols (OLS)'],
-      ['Ratio (implied/TVL)', a[11] + ' — bigger protocols get a smaller share of TVL (slope below 1)'],
-      ['7-day growth (context for the value)', pct(a[4]) + ' — not priced in (held-out test: it does not predict a token\u2019s market cap); it sets the share below (coefficient −1.53)'],
-      ['Age (context for the value)', (a[5] === null ? 'listing date unknown' : 'age ' + a[5] + ' days') + ' — not priced in (held-out test: it does not predict a token\u2019s market cap); it sets the share below (coefficient +0.68 per year)'],
-      ['Share of comparables', sharePct(a) + ' — the share of comparable protocols that already record a token (logistic; see the share ladder), not a probability that this protocol issues a token'],
-      ['Share-weighted figure', fmt(shareW) + ' — value × share, shown, not used: not a launch probability, so this is neither the value if a token launches nor an expected value'],
-      ['Range', fmt(a[7]) + '–' + fmt(a[8]) + ' — central 50% of the LOO residuals (×' + Math.exp(R.rangeQ.q25).toFixed(2) + ' to ×' + Math.exp(R.rangeQ.q75).toFixed(2) + ')'],
+      ['Size curve', 'ln(value if launches) = ' + R.fit.a.toFixed(2) + ' + ' + R.fit.b.toFixed(2) + ' × ln(TVL/$100M), fitted on ' + R.fit.n + ' tokened protocols (OLS); slope below 1, so a bigger TVL earns a smaller share of it'],
+      ['Value if a token launches', fmt(a[18]) + ' — the size curve at this TVL. Ratio (value-if/TVL) ' + a[11] + '.'],
+      ['Share of comparables', sharePct(a) + ' — the share of comparable protocols that already record a token (logistic on ' + R.shareTokens.length + ' protocols). Coefficients: intercept ' + sf.beta[0].toFixed(2) + ', years listed ' + sf.beta[1].toFixed(2) + ' per year, ln TVL ' + sf.beta[2].toFixed(2) + ', 7-day growth ' + sf.beta[3].toFixed(2) + '. Each term was kept because the Brier fell in both tests: years S0→S1 CV ' + slCv[0].toFixed(3) + '→' + slCv[1].toFixed(3) + ', WF ' + slWf[0].toFixed(3) + '→' + slWf[1].toFixed(3) + '; ln TVL S1→S2 CV ' + slCv[1].toFixed(3) + '→' + slCv[2].toFixed(3) + ', WF ' + slWf[1].toFixed(3) + '→' + slWf[2].toFixed(3) + '; growth S2→S3 CV ' + slCv[2].toFixed(3) + '→' + slCv[3].toFixed(3) + ', WF ' + slWf[2].toFixed(3) + '→' + slWf[3].toFixed(3) + '. Sign held in 100/100 bootstrap refits for each term. This is not a probability that this protocol issues a token.'],
+      ['Share uncertainty', '±' + pm + ' percentage points (middle 50% of 100 seeded bootstrap refits: ' + Math.round(a[21] * 100) + '%–' + Math.round(a[22] * 100) + '%)'],
+      ['Implied value', fmt(a[6]) + ' = ' + fmt(a[18]) + ' × ' + sharePct(a) + '. The cohort average: what a token is worth for protocols like this one, counting those that record no token as zero. Not a probability that this protocol issues a token, and not a forecast.'],
+      ['Range', fmt(a[7]) + '–' + fmt(a[8]) + ' — the value-if-launched range (×' + Math.exp(R.rangeQ.q25).toFixed(2) + ' to ×' + Math.exp(R.rangeQ.q75).toFixed(2) + ') multiplied by the share (' + sharePct(a) + '). Coverage was measured for the value-if-launched range only: stated 50%, actual ' + wf50 + '% walk-forward (80%: stated 80%, actual ' + wf80 + '%). No coverage was measured for the product range itself, because the share multiplies the whole range.'],
       ['Data check', a[9] + ' — ' + (a[9] === 'complete' ? 'no data gaps' : 'missing or extreme snapshot figures') + '; the range carries the uncertainty, not a confidence word']].map(function (kv) {
         return '<dt>' + kv[0] + '</dt><dd>' + kv[1] + '</dd>';
       }).join('') + '</dl>' +

@@ -3,14 +3,14 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
 header,main,footer{max-width:1120px;margin:0 auto;padding:0 16px}
-header{padding-top:16px;padding-bottom:8px}
+header{padding-top:12px;padding-bottom:8px}
 h1{font-size:28px;line-height:1.2;margin:0 0 8px}
 h2{font-size:20px;line-height:1.3;margin:0 0 8px}
 h3{font-size:16px;margin:16px 0 8px}
 p{margin:0 0 8px}
 .promise{font-size:17px;margin:0 0 8px}
 .muted{color:var(--mu)}
-.card{background:var(--sf);border:1px solid var(--bd);border-radius:8px;padding:16px;margin:12px 0}
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:8px;padding:16px;margin:10px 0}
 a{color:var(--accent)}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
@@ -35,14 +35,14 @@ button{cursor:pointer}
 .topcard .rng{font-size:13px;color:var(--mu)}
 .topcard .badge{margin-left:6px}
 .badge{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--soft);color:var(--accent);border:1px solid var(--accent)}
-.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 16px}.controls input,.controls select{padding:8px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);min-height:40px}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 16px}.controls input,.controls select{padding:8px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);min-height:40px}
 .controls input{flex:1 1 200px}
 .controls button{padding:8px 16px;border:1px solid var(--accent);border-radius:8px;background:var(--accent);color:var(--onacc);min-height:40px}
 #result-count{margin:0 0 0 auto}
 .tablewrap{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{padding:8px;text-align:left;border-bottom:1px solid var(--bd);white-space:nowrap}
-#board th,#board td{padding:6px 8px}
+#board th,#board td{padding:5px 8px}
 #board td:last-child,#heldout-table td:last-child{white-space:normal}
 thead th{position:sticky;top:0;background:var(--sf);z-index:1}
 thead button{background:none;border:0;padding:0;font-weight:700;color:var(--text);text-decoration:underline dotted}
@@ -52,7 +52,7 @@ td.num{text-align:right}
 .bar i{position:absolute;top:0;height:6px;background:var(--accent);opacity:.45;border-radius:3px}
 .bar b{position:absolute;top:-3px;width:2px;height:12px;background:var(--accent)}
 .detail h2{font-size:24px}
-.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:8px;margin:16px 0}
+.kv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:16px 0}
 .kv div{border:1px solid var(--bd);border-radius:8px;padding:8px}
 .kv span{display:block;font-size:13px;color:var(--mu)}
 .kv b{font-size:17px}

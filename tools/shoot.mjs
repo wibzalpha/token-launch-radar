@@ -2,7 +2,7 @@
 // 1-board.png: first screen (funnel, live proof, evidence ladders, filters,
 //   board rows; Top 10 sits below the board), 1440x1200 so the ladders and at
 //   least 8 ranked rows show.
-// 2-detail.png: detail of Veda, rank 3 — the highest-ranked row with data
+// 2-detail.png: detail of Veda, rank 2 — the highest-ranked row with data
 //   check "complete" in the top 15 and no disclosure (V2-B1 rule: a detail
 //   screenshot must not feature a row whose disclosure says its token already
 //   trades). Captured at 1440x1200 so the breakdown, range chart and first
@@ -39,7 +39,9 @@ await page.screenshot({ path: join(shots, '2-detail.png') });
 await page.setViewportSize({ width: 1440, height: 1200 });
 await page.goto(page_url + '#filter=RWA~~complete');
 await page.waitForSelector('#rows tr');
-await page.evaluate(() => window.scrollTo(0, 0));
+// Scroll the filters to the top so all 12 filtered rows show in the frame,
+// with a small offset so the controls card's top border stays visible.
+await page.evaluate(() => { document.querySelector('.controls').scrollIntoView(); window.scrollBy(0, -12); });
 await page.waitForTimeout(200);
 await page.screenshot({ path: join(shots, '3-filtered.png') });
 
