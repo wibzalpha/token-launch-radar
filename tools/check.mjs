@@ -77,7 +77,7 @@ const boardBytes = statSync(boardPath).size;
 const board = JSON.parse(readFileSync(boardPath, 'utf8'));
 const rows = board.rows;
 check('board.json <= 8 MiB', boardBytes <= 8 * 1024 * 1024, boardBytes + ' bytes');
-check('row count 100..4000', rows.length >= 100 && rows.length <= 4000, String(rows.length));
+check('row count exactly 178 (D3 revised: 20 held out)', rows.length === 178, String(rows.length));
 let badSlug = 0, badRank = false, badMono = false, badSteps = 0, badValue = 0;
 const seen = new Set();
 let prev = Infinity, allEqual = rows.length > 1;
@@ -91,7 +91,7 @@ for (let i = 0; i < rows.length; i++) {
   if (r.implied_value_usd > prev) badMono = true;
   prev = r.implied_value_usd;
   if (i > 0 && r.implied_value_usd !== rows[0].implied_value_usd) allEqual = false;
-  if (!Array.isArray(r.farm_steps) || r.farm_steps.length < 3 || r.farm_steps.length > 12) badSteps++;
+  if (!Array.isArray(r.farm_steps) || r.farm_steps.length < 6 || r.farm_steps.length > 10) badSteps++;
   else for (const s of r.farm_steps) { const t = typeof s === 'string' ? s.trim() : ''; if (t.length < 20 || t.length > 600) badSteps++; }
 }
 check('every slug in snapshot, unique', badSlug === 0, badSlug + ' bad');
@@ -99,15 +99,54 @@ check('ranks exactly 1..N once each', !badRank);
 check('implied value never rises as rank ascends', !badMono);
 check('values not all equal', !allEqual);
 check('implied values positive integers <= 1e14', badValue === 0, badValue + ' bad');
-check('farm_steps 3..12 x 20..600 chars (trimmed)', badSteps === 0, badSteps + ' bad');
+check('farm_steps 6..10 x 20..600 chars (trimmed)', badSteps === 0, badSteps + ' bad');
 const covered = snapshot.watchlist.filter((w) => seen.has(w)).length;
 const outside = rows.filter((r) => !watch.has(r.slug)).length;
 check('watchlist coverage 40/40', covered === 40, covered + '/40');
 check('at least 60 rows outside watchlist', outside >= 60, String(outside));
 
-// 4b. Range invariant in data.js: low <= implied <= high for every row.
+// 4a. Held-out rule (D3 revised), recomputed independently from the snapshot:
 const dataJs = readFileSync(join(out1, 'data.js'), 'utf8');
+// records no token, passes the product screen, at or above the floor, not on the
+// sealed watchlist. Must be exactly the 20 rows in data.js, none of them on the board.
+const EXC_CAT = new Set(['Bridge', 'Canonical Bridge', 'Liquid Staking', 'Liquid Restaking', 'Restaked BTC', 'CEX']);
+const WORD_RE = /\b(wrapped|staked|staking)\b/i;
+const VERSION_RE = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
+const EXCH = ['Binance', 'Coinbase', 'Bybit', 'Kraken', 'Bitget', 'OKX', 'Bitfinex', 'Gemini'];
+function productExcluded(p) {
+  if (EXC_CAT.has(p.category)) return true;
+  if (WORD_RE.test(p.name)) return true;
+  if (EXCH.some((e) => p.name.indexOf(e) === 0)) return true;
+  if (VERSION_RE.test(p.name)) return true;
+  return false;
+}
+const heldExpected = snapshot.protocols
+  .filter((p) => p.gecko_id === null && p.symbol === null && !productExcluded(p) && p.tvl_usd >= snapshot.floor_usd && !watch.has(p.slug))
+  .map((p) => p.slug).sort();
 const radar = JSON.parse(dataJs.replace(/^window\.RADAR=/, '').replace(/;\s*$/, ''));
+const heldActual = (radar.heldOut || []).map((h) => h[0]).sort();
+const heldOnBoard = heldActual.filter((s) => seen.has(s)).length;
+check('held-out list is exactly the 20 rule rows', JSON.stringify(heldExpected) === JSON.stringify(heldActual) && heldActual.length === 20, heldActual.length + ' rows, expected ' + heldExpected.length);
+check('no held-out slug appears on the board', heldOnBoard === 0, heldOnBoard + ' on board');
+check('no board row is above the floor, records no token and off the watchlist', rows.every((r) => { const p = snapshot.protocols.find((x) => x.slug === r.slug); return !(p.tvl_usd >= snapshot.floor_usd && !watch.has(r.slug)); }), '');
+// 4b. Assumption labelling (D7): any step with a dollar figure, a minute count or a
+// week count must label it an assumption; snapshot figures (TVL, % change, age) are data.
+let badAssumption = 0;
+for (const r of rows) {
+  for (const s of r.farm_steps) {
+    if ((/\$[\d,]/.test(s) || /minute|week/i.test(s)) && !/assumption/i.test(s)) badAssumption++;
+  }
+}
+check('every cost/time/capital figure labelled (assumption)', badAssumption === 0, badAssumption + ' unlabelled');
+// 4c. Wording audit (D8) across the whole dashboard source.
+const dashSrc = ['index.html', 'app.js', 'app.css', 'model.js'].map((f) => readFileSync(join(repo, 'dashboard', f), 'utf8')).join('\n');
+const banned = ['has no token', 'will launch', 'will issue', 'expected return', 'guaranteed', 'airdrop'];
+const foundBanned = banned.filter((b) => dashSrc.toLowerCase().includes(b));
+check('wording audit: no banned phrasing in dashboard source', foundBanned.length === 0, foundBanned.join(', ') || 'clean');
+check('wording audit: "records no token" used, NFA line present', dashSrc.includes('records no token') && dashSrc.includes('Not financial advice'), '');
+// 4d. Disclosures (D6): both rows disclosed, outside the value path (object in app.js).
+const discOk = appSrc.includes("'bittensor-dtao'") && appSrc.includes("'usdd'") && appSrc.includes('already trades') && appSrc.includes('never feed the valuation');
+check('disclosures for dTAO and USDD present, outside the value path', discOk, '');
 let badRange = 0;
 for (const r of radar.rows) {
   if (!(r[7] <= r[6] && r[6] <= r[8])) badRange++;
@@ -123,7 +162,7 @@ check('no http(s):// in dashboard files', !hasHttp, dashFiles.join(', '));
 const dossier = JSON.parse(readFileSync(join(out1, 'dossier.json'), 'utf8'));
 const textBytes = Buffer.byteLength(dossier.text, 'utf8');
 const cut = dossier.text.includes('[Cut at') || dossier.text.includes('lines not shown');
-check('dossier text fits 65,536 with >= 4,096 margin', textBytes <= 65536 - 4096, textBytes + ' bytes, margin ' + (65536 - textBytes));
+check('dossier text <= 56,000 (Phase 3 budget, margin >= 9,536 over the cap)', textBytes <= 56000, textBytes + ' bytes, margin ' + (65536 - textBytes));
 check('no file truncated from dossier text ("left out" line)', !cut, cut ? 'TRUNCATED' : 'whole');
 const dossierBytes = statSync(join(out1, 'dossier.json')).size;
 check('dossier.json <= 1.5 MiB', dossierBytes <= 1572864, dossierBytes + ' bytes');

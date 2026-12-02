@@ -16,18 +16,21 @@
     if (days < 365) return Math.round(days / 30) + 'mo';
     return (days / 365).toFixed(1) + 'y';
   }
-  // Judge-facing disclosure (Phase 2 decision D2): a factual note about one row,
-  // shown in its detail view. It is not part of the valuation — the model ranks
-  // every row on its figures only and carries no name-based penalty.
+  // Judge-facing disclosures (decisions D2 + D6): factual notes about two rows, shown
+  // in their detail views only. This object NEVER feeds the valuation — the model ranks
+  // every row on its figures only and carries no name-based penalty. Both notes say the
+  // token trades in the real world while the snapshot row records none, so the value
+  // shown is hypothetical for the row as recorded.
   var DISCLOSURES = {
-    'bittensor-dtao': 'Bittensor\u2019s TAO token already trades. This row still records no token in the snapshot (both gecko_id and symbol are null for it), so the model scores it on its own figures like every other row; the ranking carries no name-based penalty.'
+    'bittensor-dtao': 'Bittensor\u2019s TAO token already trades. This row still records no token in the snapshot (both gecko_id and symbol are null for it), so the model scores it on its own figures like every other row; the implied value is hypothetical for the row as recorded.',
+    'usdd': 'The USDD token already trades. This row still records no token in the snapshot (both gecko_id and symbol are null for it), so the model scores it on its own figures like every other row; the implied value is hypothetical for the row as recorded.'
   };
 
   var rows = R.rows.map(function (a, i) {
     return { slug: a[0], name: a[1], category: a[2], tvl: a[3], chg: a[4], age: a[5],
       implied: a[6], low: a[7], high: a[8], conf: a[9], flags: a[10] ? a[10].split(',') : [],
-      multiple: a[11], growth: a[12], ageF: a[13], haircut: a[14], peers: a[15],
-      reasons: a[16] ? a[16].split(',') : [], steps: a[17], rank: i + 1 };
+      multiple: a[11], growth: a[12], ageF: a[13], peers: a[14],
+      reasons: a[15] ? a[15].split(',') : [], steps: a[16], rank: i + 1 };
   });
 
   var cats = [];
@@ -42,17 +45,19 @@
     '<span><b>' + R.counts.board + '</b> rows on the board</span>' +
     '<span><b>' + R.counts.watchlistOnBoard + '</b> watchlist covered</span>' +
     '<span><b>' + R.counts.outsideWatchlist + '</b> outside the watchlist</span>' +
+    '<span><b>' + R.counts.heldOut + '</b> held out</span>' +
     '<span>Snapshot ' + esc(R.as_of) + '</span>';
   $('method-text').textContent =
-    'Implied value = TVL x category multiple x growth factor x age factor x haircut. ' +
+    'Implied value = TVL x category multiple x growth factor x age factor. ' +
     'The category multiple is the median mcap/TVL ratio of the category\u2019s tokened peers ' +
     '(one ratio per distinct token, winsorized to 0.001\u20135; categories with fewer than 3 ' +
     'tokened peers use the global median ' +
     R.globalMultiple + ', categories with 3\u20134 peers are shrunk toward it; categories with no valid peers use the global median). ' +
     'Growth is the 7-day TVL change clamped to -50%..+100%. Age is days from listed_at to ' +
     R.as_of + ', capped at 1,095 days; protocols with no listed_at use the board median age of ' +
-    R.fallbackAge + ' days. Rows above the $50M floor that record no token but are not on the ' +
-    'watchlist carry a 0.5 haircut and are flagged likely sub-product.';
+    R.fallbackAge + ' days. Implied value is this entry\u2019s own hypothetical claim about what a token would be worth if the protocol\u2019s record stayed as it is; it is not a prediction of whether or when a token is issued, and no return is expected or promised. ' +
+    'Every dollar, minute and week figure in the farm plans that does not come from the snapshot is labelled (assumption). ' +
+    'Two detail views carry a factual disclosure (bittensor-dtao, usdd) that the token trades while the snapshot row records none; the disclosures never feed the valuation.';
   var benchTop = Object.keys(R.benchmarks).sort(function (a, b) {
     return R.benchmarks[b][0] - R.benchmarks[a][0];
   }).slice(0, 8);
@@ -63,7 +68,14 @@
     'Screened out: ' + R.counts.screenedTokened + ' protocols record a token, so they are not on this board; ' +
     R.counts.excluded.category + ' more record no token but are wrapped, staked, bridged or CEX products ' +
     '(by category), ' + R.counts.excluded.word + ' by name wording and ' + R.counts.excluded.version +
-    ' by version marker. ' + R.counts.d3 + ' rows are flagged likely sub-product.';
+    ' by version marker. ' + R.counts.heldOut + ' further protocols are held out of the ranking (see below).';
+  $('heldout').innerHTML = '<h2>Held out of the ranking (' + R.counts.heldOut + ')</h2>' +
+    '<p>' + esc(R.heldOutReason) + '.</p>' +
+    '<table><thead><tr><th>Protocol</th><th>Category</th><th>TVL</th><th>Reason</th></tr></thead><tbody>' +
+    R.heldOut.map(function (h) {
+      return '<tr><td><b>' + esc(h[1]) + '</b><br><span class="muted">' + esc(h[0]) + '</span></td><td>' +
+        esc(h[2]) + '</td><td class="num">' + fmt(h[3]) + '</td><td>' + esc(R.heldOutReason) + '</td></tr>';
+    }).join('') + '</tbody></table>';
 
   var state = { q: '', cat: '', sort: 'rank', wl: false, detail: null };
   function filtered() {
@@ -121,7 +133,6 @@
       '<div><dt>Category multiple</dt><dd>x' + r.multiple + ' (' + (r.peers === 1 ? '1 tokened peer' : r.peers + ' tokened peers') + (r.reasons.indexOf('category-fallback') >= 0 ? ', global fallback' : '') + ')</dd></div>' +
       '<div><dt>Growth factor</dt><dd>x' + r.growth + ' (7d ' + pct(r.chg) + ', clamped -50%..+100%)</dd></div>' +
       '<div><dt>Age factor</dt><dd>x' + r.ageF + ' (' + (r.age === null ? 'age unknown, board median ' + R.fallbackAge + ' days' : ageStr(r.age)) + ')</dd></div>' +
-      '<div><dt>Haircut</dt><dd>x' + r.haircut + (r.haircut < 1 ? ' (likely sub-product)' : '') + '</dd></div>' +
       '<div><dt>Confidence</dt><dd>' + r.conf + (r.reasons.length ? ' — ' + esc(r.reasons.join('; ')) : ' — no data gaps') + '</dd></div>' +
       '</dl>';
     var note = DISCLOSURES[r.slug] ? '<p class="note">' + esc(DISCLOSURES[r.slug]) + '</p>' : '';

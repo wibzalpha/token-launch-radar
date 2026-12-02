@@ -10,12 +10,18 @@
     of the dashboard source text. It carries one compact array per board row: slug,
     name, category, TVL, 7-day change, age in days, implied value, low/high range,
     confidence, flags, the model factors, and the farm steps.
-  - Formula: implied = TVL x category multiple x growth factor x age factor x haircut.
+  - Formula: implied = TVL x category multiple x growth factor x age factor.
     The category multiple is the median mcap/TVL ratio of the category's tokened peers
     (one ratio per distinct token, winsorized; categories with fewer than 3 tokened
     peers use the global median). Growth is the 7-day change clamped to -50%..+100%.
     Age is days from listed_at to the snapshot date; 113 protocols have no listed_at
     and use the board median age.
+  - Held out: 20 protocols above the $50M floor that record no token but are not on
+    the sealed watchlist are held out of the ranking, not valued, and listed in the
+    "Held out" panel with the honest reason. The board has 178 rows, all 40 watchlist
+    rows among them.
+  - Two detail views (bittensor-dtao, usdd) carry a factual disclosure that the token
+    trades while the snapshot row records none; the disclosures never feed the valuation.
   - Three screenshots: 1-board.png (this board), 2-detail.png (a protocol's detail
     view, opened by clicking a row), 3-filtered.png (this board filtered by category).
   - The page works fully offline: no network, no remote fonts or images, no framework.
@@ -62,12 +68,14 @@
     <tbody id="rows"></tbody>
   </table>
   <p id="noshow" class="muted" hidden>No rows match this filter.</p>
+  <section id="heldout" class="card"></section>
 </main>
 <footer class="muted">
   <p id="screened"></p>
   <p>Implied value is the entry's own claim: what a token would be worth if the
   protocol's record stayed as it is. It does not predict whether or when a token is issued.
   "Records no token" means the snapshot carries no gecko_id and no symbol for the protocol.</p>
+  <p>Not financial advice. Verify the protocol's official URL yourself before connecting a wallet, and beware phishing links and lookalike sites.</p>
 </footer>
 <script src="../data.js"></script>
 <script src="model.js"></script>

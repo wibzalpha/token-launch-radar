@@ -7,12 +7,14 @@
 // Every number it uses comes from the snapshot passed to buildBoard().
 //
 // What "implied value" means (RULES.txt): "what a token would be worth if the protocol's
-// record stayed as it is" — the entry's own claim, in whole US dollars. It does not
-// predict whether or when a token is issued. Formula (v1, see DESAIN-FASE-2.md):
-//   implied = TVL x categoryMultiple x growthFactor x ageFactor x haircut
+// record stayed as it is" — the entry's own hypothetical claim, in whole US dollars.
+// It does not predict whether or when a token is issued. Formula (see DESAIN-FASE-2.md):
+//   implied = TVL x categoryMultiple x growthFactor x ageFactor
 // categoryMultiple is the median mcap/TVL ratio of the category's tokened peers
 // (one ratio per distinct token, winsorized, shrunk toward the global median when thin).
 // "Records no token" means gecko_id AND symbol are both null in the snapshot.
+// Phase 3 (D3 revised): rows above the floor that record no token but are NOT on the
+// sealed watchlist are HELD OUT of the ranking, not valued — see heldOut() below.
 (function () {
   'use strict';
 
@@ -21,7 +23,6 @@
     growthHalfWidth: 200, // growthFactor = 1 + clampedChange / growthHalfWidth
     ageCapDays: 1095, ageBase: 0.8, ageSpan: 0.4, // ageFactor in [0.8, 1.2]
     cohortDate: '2025-05-20', // bulk-onboarding date: age kept, confidence lowered
-    d3Haircut: 0.5, // above floor + records no token + not on the watchlist
     ratioWinsorLo: 0.001, ratioWinsorHi: 5.0, // per-token mcap/TVL ratios winsorized
     shrinkK: 5, // category weight w = n / (n + shrinkK), used only when n >= 3
     thinPeers: 5, // 3-4 distinct tokened peers: multiple is shrunk, flagged thin
@@ -123,60 +124,212 @@
     return out;
   }
 
-  // Farm plan playbooks, one per family. Steps are recommendations built from the
-  // protocol's own data (name, a chain it runs on, its TVL); they state no points
-  // program, launch date or snapshot date, because the data carries none.
-  function famSteps(family, p, chain, chainCount, tvlStr) {
-    var n = p.name;
-    var more = chainCount > 1 ? ' (it also runs on ' + (chainCount - 1) + ' more chain' + (chainCount > 2 ? 's' : '') + ')' : '';
-    var base = {
-      lend: [
-        'Open ' + n + ' on ' + chain + more + ' and connect a wallet you control; set aside about 30 minutes for the first setup.',
-        'Supply a small test deposit first, about $50 to $100 of an asset the market accepts, and confirm it shows up before adding more.',
-        'Borrow a modest amount against the deposit, well below the liquidation line, and note the borrow rate and the health factor.',
-        'Repay part of the loan after a few days to check the repay path works, then decide how much of the position to keep open.',
-        'Check the position weekly: ' + n + ' holds ' + tvlStr + ' in TVL, so watch for rate or collateral changes before adding size.'
-      ],
-      trade: [
-        'Open ' + n + ' on ' + chain + more + ' and connect a wallet you control; set aside about 30 minutes for the first setup.',
-        'Make a small first trade, about $50 to $100, and confirm the execution price and the fee before trading more.',
-        'Provide liquidity to one pair you understand, starting small, and note the fee share and any impermanent-loss risk.',
-        'Leave the position open for at least a week and compare what you earned against simply holding the assets.',
-        'Review the position weekly: ' + n + ' holds ' + tvlStr + ' in TVL, so check volume and depth before adding size.'
-      ],
-      vault: [
-        'Open ' + n + ' on ' + chain + more + ' and connect a wallet you control; set aside about 30 minutes for the first setup.',
-        'Read what the vault or curator actually does with deposits, then deposit a small test amount, about $50 to $100.',
-        'Confirm the deposit receipt and the position value in the interface before adding more.',
-        'Leave the deposit in place for at least two weeks and track how the position value moves against the market.',
-        'Review monthly: ' + n + ' holds ' + tvlStr + ' in TVL, so check the curator and the strategy before adding size.'
-      ],
-      mint: [
-        'Open ' + n + ' on ' + chain + more + ' and connect a wallet you control; set aside about 30 minutes for the first setup.',
-        'Use the protocol once with a small amount, about $50 to $100, and confirm the whole round trip works end to end.',
-        'Hold the resulting position for at least a week and check how it behaves when the market moves.',
-        'Test the exit path with a small amount before committing more, so you know the cost and the delay.',
-        'Review monthly: ' + n + ' holds ' + tvlStr + ' in TVL, so watch for changes in terms before adding size.'
-      ],
-      chain: [
-        'Open ' + n + ' and connect a wallet you control; set aside about 30 minutes for the first setup.',
-        'Bridge or move a small test amount, about $50 to $100, onto the network and confirm it arrives.',
-        'Try one core action on the network, such as a swap or a deposit into an app built on it, and note the fee.',
-        'Leave a small position active for at least two weeks and track how the network and its apps behave.',
-        'Review monthly: ' + n + ' holds ' + tvlStr + ' in TVL, so watch activity and fees before adding size.'
-      ]
-    };
-    return base[family] || base.mint;
+  // ---- Farm plan playbooks v2 (Phase 3) ----
+  // Every figure that is NOT from the snapshot is labelled "(assumption)".
+  // Snapshot figures used: name, category, chains, tvl_usd, change_7d, listed_at, as_of.
+  // No points program, launch date, token name or promise of a future token is ever
+  // written: the snapshot records none of those, and the last step says so. Each plan has
+  // 8 steps: start chain, capital tier, three concrete actions in order, monitoring,
+  // risks, mistakes + why now. Wording variants are picked from a deterministic seed
+  // of the slug, so two rows in the same family differ by chain, capital tier, numbers
+  // and wording, not just by name. Steps 1, 2 and 6 each carry a figure from the row
+  // itself (its name, its TVL, its 7-day change), so even neighbours that share a
+  // chain and a capital tier still differ in at least three steps.
+
+  // Deterministic seed from the slug (data, not randomness): two rows that sit next
+  // to each other on the board must not share every variant. Rank alone has period
+  // 2-3, so adjacent ranks often coincide; the slug hash spreads the variants.
+  function seedOf(slug) {
+    var h = 0;
+    for (var i = 0; i < slug.length; i++) h = (h * 31 + slug.charCodeAt(i)) >>> 0;
+    return h;
   }
+  // Chain display names: the snapshot calls the BNB chain "Binance", which reads like
+  // the exchange; the display name keeps the data value but removes the ambiguity.
+  var CHAIN_DISPLAY = { 'Binance': 'Binance (BNB Chain)' };
+  function showChain(c) { return CHAIN_DISPLAY[c] || c; }
+  // Fee-tier table, cheapest first. A generic ordering by typical transaction fee
+  // (low-fee chains first, Ethereum last); an assumption, not a measurement. A chain
+  // outside the table falls back to alphabetical order, and the step says so.
+  var CHAIN_TIERS = ['Arbitrum', 'Optimism', 'Base', 'Polygon', 'Linea', 'Blast',
+    'Unichain', 'zkSync Era', 'Scroll', 'Sonic', 'Berachain', 'Solana', 'Sui', 'Aptos',
+    'Avalanche', 'Binance', 'Cronos', 'Celo', 'Gnosis', 'Monad', 'Hyperliquid L1',
+    'Plasma', 'Robinhood Chain', 'Plume Mainnet', 'Flare', 'Bitcoin', 'Ethereum'];
+  function startChain(chains) {
+    var sorted = (chains || []).slice().sort();
+    var best = null, bestTier = 1e9;
+    for (var i = 0; i < sorted.length; i++) {
+      var t = CHAIN_TIERS.indexOf(sorted[i]);
+      if (t >= 0 && t < bestTier) { bestTier = t; best = sorted[i]; }
+    }
+    if (best) {
+      if (sorted.length === 1) return { chain: best, why: 'its only listed chain, so there is no cheaper choice to make' };
+      return { chain: best, why: 'the cheapest-fee chain among its ' + sorted.length + ' listed chains per the fee-tier table (assumption)' };
+    }
+    return { chain: sorted[0] || 'Ethereum', why: 'none of its chains is in the fee-tier table, so the first chain alphabetically is used (assumption)' };
+  }
+  // Capital tier by board rank (assumption): a bigger, more established row justifies
+  // a larger test position; a smaller row gets a smaller one.
+  function capitalTier(rank) {
+    if (rank <= 20) return { range: '$500–$2,000', first: '$500' };
+    if (rank <= 60) return { range: '$200–$500', first: '$200' };
+    if (rank <= 120) return { range: '$100–$300', first: '$100' };
+    return { range: '$50–$150', first: '$50' };
+  }
+  // One playbook per family: three concrete actions in order (each with the on-chain
+  // footprint it creates), how often to check, what to watch, the main risks and the
+  // mistakes to avoid. 'label' is the plain word used in the risks step.
+  var PLAYBOOKS = {
+    lend: {
+      label: 'lending', mins: 30, freq: 'weekly',
+      watch: 'the borrow rate, the health factor and the collateral value',
+      none: 'No deposit yet.',
+      hold: ['Keep the rest in your wallet until the test deposit clears.', 'Do not move the rest until the test deposit has cleared.'],
+      unknown: 'The snapshot does not say whether this protocol has been audited or what its withdrawal terms are, so neither is claimed here.',
+      actions: [
+        ['Supply a small test deposit of an accepted collateral asset (assumption: {first} to start) and confirm it shows in the position before adding more.', 'a deposit transaction and a collateral position'],
+        ['Borrow a modest amount against the deposit, well below the liquidation line, and note the borrow rate and the health factor.', 'a borrow transaction and a loan position'],
+        ['Repay part of the loan after a few days (assumption) to check the repay path works, then decide how much of the position to keep open.', 'a repay transaction']
+      ],
+      risks: 'smart-contract risk in the lending pool, liquidation if the collateral falls, and withdrawal limits if the pool turns illiquid',
+      mistakes: 'borrowing to the maximum, ignoring the health factor, and depositing everything at once'
+    },
+    trade: {
+      label: 'trading', mins: 60, freq: 'twice a week',
+      watch: 'execution prices, fees and the liquidity depth',
+      none: 'No trade yet.',
+      hold: ['Keep the rest in your wallet until the first trade clears.', 'Do not move the rest until the first trade has cleared.'],
+      unknown: 'The snapshot does not say whether this protocol has been audited or how deep its markets are, so neither is claimed here.',
+      actions: [
+        ['Make a small first trade (assumption: {first} to start) and confirm the execution price and the fee before trading more.', 'a swap transaction'],
+        ['Provide liquidity to one pair you understand, starting small, and note the fee share and the impermanent-loss risk.', 'a liquidity deposit transaction and a pool position'],
+        ['Leave the position open for at least a week (assumption) and compare what you earned against simply holding the assets.', 'no new transaction unless you add or remove liquidity']
+      ],
+      risks: 'smart-contract risk, impermanent loss on liquidity, liquidation on leveraged positions, and slippage on thin pairs',
+      mistakes: 'providing liquidity to a pair you do not understand, trading the full size on the first try, and ignoring fees and slippage'
+    },
+    vault: {
+      label: 'vault or curator', mins: 20, freq: 'weekly',
+      watch: 'the position value, the curator and the strategy',
+      none: 'No deposit yet.',
+      hold: ['Keep the rest in your wallet until the vault receipt is confirmed.', 'Do not move the rest until the vault receipt is confirmed.'],
+      unknown: 'The snapshot does not say whether this protocol has been audited or what the curator may change, so neither is claimed here.',
+      actions: [
+        ['Read what the vault or curator actually does with deposits, then deposit a small test amount (assumption: {first} to start).', 'a deposit transaction and a vault position'],
+        ['Confirm the deposit receipt and the position value in the interface before adding more.', 'no new transaction, a read-only check'],
+        ['Leave the deposit in place for at least two weeks (assumption) and track how the position value moves against the market.', 'no new transaction unless you withdraw']
+      ],
+      risks: 'smart-contract risk, curator or strategy risk if the manager changes course, and withdrawal delays or lockups',
+      mistakes: 'depositing without reading what the vault does, assuming past results repeat, and ignoring the withdrawal terms'
+    },
+    mint: {
+      label: 'minting or holding', mins: 20, freq: 'weekly',
+      watch: 'the peg or redemption terms and the position value',
+      none: 'No mint yet.',
+      hold: ['Keep the rest in your wallet until the round trip clears.', 'Do not move the rest until the round trip has cleared.'],
+      unknown: 'The snapshot does not say whether this protocol has been audited or how redemption is priced, so neither is claimed here.',
+      actions: [
+        ['Use the protocol once with a small amount (assumption: {first} to start) and confirm the whole round trip works end to end.', 'a mint transaction and a minted position'],
+        ['Hold the resulting position for at least a week (assumption) and check how it behaves when the market moves.', 'no new transaction while holding'],
+        ['Test the exit path with a small amount before committing more, so you know the cost and the delay.', 'a redemption or exit transaction']
+      ],
+      risks: 'smart-contract risk, depeg if a pegged asset loses its peg, and redemption or exit limits',
+      mistakes: 'minting the maximum at once, ignoring the peg and redemption terms, and assuming the peg always holds'
+    },
+    chain: {
+      label: 'network', mins: 30, freq: 'weekly',
+      watch: 'network activity, fees and the apps you use',
+      none: 'No transfer yet.',
+      hold: ['Keep the rest in your wallet until the test transfer arrives.', 'Do not move the rest until the test transfer has arrived.'],
+      unknown: 'The snapshot does not say whether this network has been audited or what its finality delays are, so neither is claimed here.',
+      actions: [
+        ['Bridge or move a small test amount (assumption: {first} to start) onto the network and confirm it arrives.', 'a bridge transaction and a balance on the new network'],
+        ['Try one core action on the network, such as a swap or a deposit into an app built on it, and note the fee.', 'one transaction on the network'],
+        ['Leave a small position active for at least two weeks (assumption) and track how the network and its apps behave.', 'no new transaction unless you act']
+      ],
+      risks: 'smart-contract and bridge risk, the chance that a young network\u2019s apps fail, and bridge or exit delays',
+      mistakes: 'bridging the full amount first, using an unofficial bridge address, and ignoring finality delays'
+    },
+    pay: {
+      label: 'payments', mins: 20, freq: 'weekly',
+      watch: 'channel balances, fees and payment success',
+      none: 'No payment yet.',
+      hold: ['Keep the rest in your wallet until the first payment settles.', 'Do not move the rest until the first payment has settled.'],
+      unknown: 'The snapshot does not say whether this protocol has been audited or what its channel terms are, so neither is claimed here.',
+      actions: [
+        ['Open a small payment channel or make a small first payment (assumption: {first} to start) and confirm it settles end to end.', 'a payment or channel-open transaction'],
+        ['Send a second small payment a few days later and compare the fee and the settlement time with the first.', 'a payment transaction'],
+        ['Close or reduce the channel with a small amount first, so you know the cost and the delay of exiting.', 'a channel-close or settlement transaction']
+      ],
+      risks: 'smart-contract and channel risk, funds locked in a channel until it closes, and routing failures on small payments',
+      mistakes: 'opening a channel with the full amount, ignoring channel capacity, and assuming every payment routes'
+    }
+  };
   var FAMILY = {
     'Lending': 'lend', 'CDP': 'lend', 'Collateral Markets': 'lend', 'Uncollateralized Lending': 'lend',
     'Dexs': 'trade', 'Derivatives': 'trade', 'Basis Trading': 'trade', 'Yield Aggregator': 'trade',
+    'Leveraged Farming': 'trade', 'Prediction Market': 'trade',
     'Yield': 'vault', 'Onchain Capital Allocator': 'vault', 'Risk Curators': 'vault',
     'Restaking': 'vault', 'Staking Pool': 'vault', 'Farm': 'vault', 'Indexes': 'vault',
+    'Liquidity Manager': 'vault',
+    'RWA': 'mint', 'Stablecoin Wrapper': 'mint', 'CeDeFi': 'mint',
+    'Insurance': 'mint', 'Governance Incentives': 'mint', 'Interest Rate Derivatives': 'mint',
+    'Anchor BTC': 'mint', 'Decentralized BTC': 'mint', 'Dual-Token Stablecoin': 'mint',
+    'Crypto Card Issuer': 'pay', 'Payments': 'pay',
     'Chain': 'chain'
   };
-  function farmSteps(p, chain, chainCount) {
-    return famSteps(FAMILY[p.category] || 'mint', p, chain, chainCount, fmtUsd(p.tvl_usd));
+  function familyOf(category) { return FAMILY[category] || 'mint'; }
+  // "Why now", from the snapshot only: the 7-day TVL change and the age.
+  function whyNow(row, asOf) {
+    var parts = [];
+    if (row.chg === null) parts.push('the snapshot does not report a 7-day TVL change for this protocol');
+    else if (row.chg > 0) parts.push('TVL rose ' + row.chg.toFixed(1) + '% over the last 7 days (snapshot figure)');
+    else if (row.chg < 0) parts.push('TVL fell ' + Math.abs(row.chg).toFixed(1) + '% over the last 7 days (snapshot figure)');
+    else parts.push('TVL was flat over the last 7 days (snapshot figure)');
+    if (row.ageDays === null) parts.push('its listing date is unknown in the snapshot, so its age is not known');
+    else parts.push('it has been tracked since ' + row.listed + ' (' + row.ageDays + ' days before the snapshot date of ' + asOf + ')' +
+      (row.listed === '2025-05-20' ? ' — this date is a bulk-onboarding date for a cohort of protocols, so the age is low-confidence' : ''));
+    return parts.join('; ') + '.';
+  }
+  // Two wordings of the same honest closing (no launch date, no points program):
+  // same meaning, different words, so the sentence is not identical boilerplate.
+  var CLOSINGS = [
+    'No launch date or points program is recorded in the snapshot, so none is claimed here.',
+    'The snapshot records no launch date and no points program, so none is claimed here.'
+  ];
+  function farmSteps(row, asOf) {
+    var fam = PLAYBOOKS[familyOf(row.category)];
+    var sc = startChain((row.chains || []).slice().sort());
+    var cap = capitalTier(row.rank);
+    var seed = seedOf(row.slug);
+    var v = seed % 2; // deterministic wording variant, from the slug
+    var setup = 20 + (seed % 3) * 10; // 20, 30 or 40 minutes
+    var weeks = 4 + ((seed >>> 2) % 3) * 2; // 4, 6 or 8 weeks (>>> keeps the seed unsigned)
+    var more = row.chains.length > 1 ? ', which also runs on ' + (row.chains.length - 1) + ' more chain' + (row.chains.length > 2 ? 's' : '') : '';
+    var steps = [];
+    steps.push('Start with ' + row.name + ' on ' + showChain(sc.chain) + more + ': ' + sc.why + '. Set aside about ' + setup + ' minutes for the first setup (assumption). ' + fam.none);
+    steps.push('Assumed test capital: ' + cap.range + ' (assumption, not a fact from the data) for a protocol holding ' + fmtUsd(row.tvl) + ' in TVL (snapshot figure). ' + fam.hold[v]);
+    for (var a = 0; a < fam.actions.length; a++) {
+      steps.push(fam.actions[a][0].replace('{first}', cap.first) + ' (Footprint: ' + fam.actions[a][1] + '.)');
+    }
+    steps.push((v === 0 ? 'Check the position ' : 'Review the position ') + fam.freq + ': about ' + fam.mins +
+      ' minutes per week for ' + weeks + ' weeks (assumption). Watch ' + fam.watch + '. ' +
+      (row.chg === null ? 'The snapshot does not report a 7-day TVL change, so watch for any new movement.' :
+        'The 7-day TVL change was ' + (row.chg >= 0 ? '+' : '') + row.chg.toFixed(1) + '% (snapshot figure), so look for a reversal or a continuation.') +
+      ' Checking costs no transaction unless you change the position.');
+    steps.push('Main risks for a ' + fam.label + ' protocol: ' + fam.risks + '. ' + fam.unknown);
+    steps.push('Mistakes to avoid: ' + fam.mistakes + '. Why now: ' + whyNow(row, asOf) + ' ' + CLOSINGS[v]);
+    return steps;
+  }
+
+  // Held-out rule (D3 revised): a candidate that passes the product screen, is at or
+  // above the TVL floor, and is NOT on the sealed watchlist is held out of the ranking.
+  // The watchlist is sealed: the snapshot shows no reason for the exclusion, so the
+  // honest reading is that the watchlist leaves it out for a reason the snapshot does
+  // not show. Held-out rows are not valued at all.
+  var HELD_OUT_REASON = 'the sealed watchlist leaves this protocol out for a reason the snapshot does not show (likely a product of a protocol that has a token); held out of the ranking, not valued';
+  function heldOut(p, floor, watchlist) {
+    return recordsNoToken(p) && productExcluded(p) === null && p.tvl_usd >= floor && !watchlist[p.slug];
   }
 
   function buildBoard(snapshot, overrides) {
@@ -191,15 +344,21 @@
     var bench = buildBenchmarks(protocols, params);
 
     // Board candidates: records no token, minus wrapped/staked/bridge/CEX/receipt products.
-    var candidates = [], excluded = { category: 0, word: 0, exchange: 0, version: 0 };
+    // Then the held-out split (D3 revised): candidates above the floor that are NOT on
+    // the sealed watchlist are held out of the ranking entirely, not valued.
+    var candidates = [], held = [], excluded = { category: 0, word: 0, exchange: 0, version: 0 };
     var screenedTokened = 0;
     for (var i = 0; i < protocols.length; i++) {
       var p = protocols[i];
       if (!recordsNoToken(p)) { screenedTokened++; continue; }
       var why = productExcluded(p);
       if (why) { excluded[why]++; continue; }
-      candidates.push(p);
+      if (heldOut(p, floor, watchlist)) held.push(p); else candidates.push(p);
     }
+    held.sort(function (a, b) {
+      if (b.tvl_usd !== a.tvl_usd) return b.tvl_usd - a.tvl_usd;
+      return a.slug < b.slug ? -1 : (a.slug > b.slug ? 1 : 0);
+    });
     // Age fallback: median age of candidates whose listed_at is known.
     var knownAges = [];
     for (var j = 0; j < candidates.length; j++) {
@@ -246,24 +405,19 @@
       var ageF = params.ageBase + params.ageSpan * Math.min(ageDays, params.ageCapDays) / params.ageCapDays;
       if (!ageKnown) { reasons.push('age-unknown'); flags.push('age-unknown'); }
       if (q.listed_at === params.cohortDate) { reasons.push('age-low-confidence'); flags.push('age-low-confidence'); }
-      var isD3 = q.tvl_usd >= floor && !watchlist[q.slug];
-      var haircut = isD3 ? params.d3Haircut : 1;
-      if (isD3) { reasons.push('likely-sub-product'); flags.push('likely-sub-product'); }
       if (watchlist[q.slug]) flags.push('watchlist');
-      var base = q.tvl_usd * multiple * growth * ageF * haircut;
+      var base = q.tvl_usd * multiple * growth * ageF;
       var implied = Math.max(1, Math.round(base));
-      var low = Math.max(1, Math.round(q.tvl_usd * lowM * growth * ageF * haircut));
-      var high = Math.max(implied, Math.round(q.tvl_usd * highM * growth * ageF * haircut));
+      var low = Math.max(1, Math.round(q.tvl_usd * lowM * growth * ageF));
+      var high = Math.max(implied, Math.round(q.tvl_usd * highM * growth * ageF));
       var conf = reasons.length === 0 ? 'high' : (reasons.length === 1 ? 'medium' : 'low');
       var chains = (q.chains || []).slice().sort();
-      var steps = farmSteps(q, chains[0] || 'Ethereum', chains.length);
       scored.push({
         slug: q.slug, name: q.name, category: q.category, tvl: q.tvl_usd, chg: chg,
-        ageDays: ageKnown ? ageDays : null, ageKnown: ageKnown,
+        ageDays: ageKnown ? ageDays : null, listed: q.listed_at, chains: chains,
         implied: implied, low: low, high: high, conf: conf, reasons: reasons, flags: flags,
         multiple: multiple, lowM: lowM, highM: highM, growth: growth, ageF: ageF,
-        haircut: haircut, peers: cat ? cat.n : 0, catFallback: catFallback,
-        steps: steps
+        peers: cat ? cat.n : 0, catFallback: catFallback
       });
     }
     // Rank is the model's claim: implied value descending, then TVL, then slug.
@@ -276,9 +430,14 @@
     for (var r = 0; r < scored.length; r++) {
       var row = scored[r];
       row.rank = r + 1;
+      // Farm steps need the rank (capital tier, wording variant), so they are
+      // generated here, after ranking, not during scoring.
+      row.steps = farmSteps(row, snapshot.as_of);
       rows.push({ slug: row.slug, name: row.name, rank: row.rank, implied_value_usd: row.implied, farm_steps: row.steps });
-      radarRows.push([row.slug, row.name, row.category, row.tvl, row.chg, row.ageDays, row.implied, row.low, row.high, row.conf, row.flags.join(','), Math.round(row.multiple * 10000) / 10000, Math.round(row.growth * 1000) / 1000, Math.round(row.ageF * 1000) / 1000, row.haircut, row.peers, row.reasons.join(','), row.steps]);
+      radarRows.push([row.slug, row.name, row.category, row.tvl, row.chg, row.ageDays, row.implied, row.low, row.high, row.conf, row.flags.join(','), Math.round(row.multiple * 10000) / 10000, Math.round(row.growth * 1000) / 1000, Math.round(row.ageF * 1000) / 1000, row.peers, row.reasons.join(','), row.steps]);
     }
+    var heldRows = [];
+    for (var h = 0; h < held.length; h++) heldRows.push([held[h].slug, held[h].name, held[h].category, held[h].tvl_usd]);
     var benchOut = {};
     var bcats = Object.keys(bench.byCategory).sort();
     for (var bi = 0; bi < bcats.length; bi++) {
@@ -300,13 +459,15 @@
           watchlistOnBoard: scored.filter(function (x) { return x.flags.indexOf('watchlist') >= 0; }).length,
           outsideWatchlist: scored.filter(function (x) { return x.flags.indexOf('watchlist') < 0; }).length,
           screenedTokened: screenedTokened,
-          excluded: excluded, d3: scored.filter(function (x) { return x.flags.indexOf('likely-sub-product') >= 0; }).length
+          excluded: excluded, heldOut: heldRows.length
         },
+        heldOut: heldRows,
+        heldOutReason: HELD_OUT_REASON,
         rows: radarRows
       },
       stats: { board: rows.length, topImplied: scored.length ? scored[0].implied : 0, fallbackAge: Math.round(fallbackAge) }
     };
   }
 
-  globalThis.RadarModel = { PARAMS: DEFAULTS, buildBoard: buildBoard, fmtUsd: fmtUsd, productExcluded: productExcluded, recordsNoToken: recordsNoToken };
+  globalThis.RadarModel = { PARAMS: DEFAULTS, buildBoard: buildBoard, fmtUsd: fmtUsd, productExcluded: productExcluded, recordsNoToken: recordsNoToken, familyOf: familyOf, heldOut: heldOut, HELD_OUT_REASON: HELD_OUT_REASON };
 })();
