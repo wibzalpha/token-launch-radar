@@ -38,6 +38,13 @@ check('Top-10 strip removed (cut 1)', (await page.$$('.topcard')).length === 0);
 check('board has a Value if launches column', (await page.$$eval('thead button', (bs) => bs.map((b) => b.textContent))).includes('Value if launches'));
 check('board has Verdict and Net/hour columns', (await page.$$eval('thead button', (bs) => bs.map((b) => b.textContent))).includes('Verdict') && (await page.$$eval('thead button', (bs) => bs.map((b) => b.textContent))).includes('Net/hour'));
 check('first board row shows value-if $90M and implied $66M', (await page.$eval('#rows tr:first-child', (e) => e.textContent)).includes('$90M') && (await page.$eval('#rows tr:first-child', (e) => e.textContent)).includes('$66M'));
+// --- V4 G1/G2: accounting bar and size-curve chart render live.
+check('accounting bar has 9 buckets summing to 758', (await page.$$('#acct svg rect')).length === 9 && (await page.$eval('#acct', (e) => e.textContent)).includes('758 of 758'));
+check('size-curve chart has 128 dots, curve, band and caption', (await page.$$('#chart svg circle[fill="#1565c0"]')).length === 128 && (await page.$$('#chart svg polyline')).length === 1 && (await page.$$('#chart svg polygon')).length === 1 && (await page.$eval('#chart', (e) => e.textContent)).includes('Both axes are log scales'));
+// --- V4 G4: pills with symbols, tabular numerals.
+const verdClass = await page.$eval('#rows tr td:nth-child(10) .chip', (e) => e.className);
+check('verdict pill carries a symbol class', verdClass.split(' ').some((c) => ['vf', 'vm', 'vs'].includes(c)), verdClass);
+check('board numbers use tabular numerals', (await page.$eval('#rows tr td.num', (e) => getComputedStyle(e).fontVariantNumeric)) === 'tabular-nums');
 
 // Sort every column: click each header button, check the rows are ordered by that key.
 const sortKeys = ['rank', 'name', 'category', 'tvl', 'valueif', 'implied', 'share', 'chg', 'data', 'verdict', 'nethour'];
@@ -85,7 +92,7 @@ check('detail USDD shows value-if $55M and share', detailText.includes('$55M') &
 check('detail USDD shows disclosure', detailText.includes('USDD token already trades') && detailText.includes('hypothetical for the row as recorded'));
 check('detail USDD shows range bar, not an SVG chart', (await page.$$('#detail svg')).length === 0 && (await page.$$('#detail .bar')).length === 1);
 check('detail USDD shows farm plan table (9 steps + total, Assumed cost/time)', (await page.$$('#detail table.plan-table tbody tr')).length === 10 && detailText.includes('Assumed cost') && detailText.includes('Assumed time'));
-check('detail USDD shows tokened peers', detailText.includes('Comparable tokened peers'));
+check('detail USDD shows nearest tokened peers by TVL', detailText.includes('Nearest tokened protocols by TVL'));
 check('detail USDD shows the two drop-share rows, no break-even label', detailText.includes('Drop share that covers fees') && detailText.includes('Drop share for net zero') && !detailText.includes('Break-even'));
 const costs = await page.$$eval('#detail table.plan-table tbody tr td:nth-child(3)', (tds) => tds.map((t) => t.textContent.trim()));
 check('zero-cost steps show $0, not an em dash (F6)', costs.some((c) => c === '$0') && !costs.includes('—'), costs.join(','));
@@ -133,15 +140,34 @@ await page.click('#reset');
 await page.waitForTimeout(200);
 check('back to board tab restores 178 rows', (await rowCount()) === 178);
 
-// Verdict chip state (F3): clicking a chip fills only that chip.
+// Verdict chip state (F3): clicking a chip fills only that chip (tier chips are separate).
 await page.click('#chips .chip[data-v="MARGINAL"]');
 await page.waitForTimeout(200);
-const chipOn = await page.$$eval('#chips .chip', (cs) => cs.map((c) => c.classList.contains('on')));
+const chipOn = await page.$$eval('#chips .chip[data-v]', (cs) => cs.map((c) => c.classList.contains('on')));
 check('clicking MARGINAL fills only the MARGINAL chip', chipOn.filter(Boolean).length === 1 && chipOn[2], JSON.stringify(chipOn));
 await page.click('#chips .chip[data-v=""]');
 await page.waitForTimeout(200);
-const chipOnAll = await page.$$eval('#chips .chip', (cs) => cs.map((c) => c.classList.contains('on')));
+const chipOnAll = await page.$$eval('#chips .chip[data-v]', (cs) => cs.map((c) => c.classList.contains('on')));
 check('clicking All fills only the All chip', chipOnAll.filter(Boolean).length === 1 && chipOnAll[0], JSON.stringify(chipOnAll));
+// --- V4 G5: tier chips filter the board, reset clears the tier.
+await page.click('#chips .chip[data-t="watchlist"]');
+await page.waitForTimeout(200);
+check('Watchlist tier chip shows 40 rows', (await rowCount()) === 40, (await rowCount()) + ' rows');
+await page.click('#chips .chip[data-t="early"]');
+await page.waitForTimeout(200);
+check('Early tier chip shows 138 rows', (await rowCount()) === 138, (await rowCount()) + ' rows');
+await page.click('#chips .chip[data-t="offlist"]');
+await page.waitForTimeout(200);
+check('Off-list tier chip shows the held-out message', (await page.textContent('#result-count')).includes('20 held out') && (await rowCount()) === 0);
+await page.click('#reset');
+await page.waitForTimeout(200);
+const tierOnAll = await page.$$eval('#chips .chip[data-t]', (cs) => cs.map((c) => c.classList.contains('on')));
+check('reset clears the tier (All tier filled, 178 rows)', tierOnAll.filter(Boolean).length === 1 && tierOnAll[0] && (await rowCount()) === 178, JSON.stringify(tierOnAll));
+await page.goto(URL + '#filter=~~~~~~watchlist');
+await page.waitForSelector('#rows tr');
+check('direct-load tier hash restores Watchlist (40 rows, chip filled)', (await rowCount()) === 40 && (await page.$eval('#chips .chip[data-t="watchlist"]', (e) => e.classList.contains('on'))));
+await page.goto(URL);
+await page.waitForSelector('#rows tr');
 
 // Scenario controls (V2-C Part B): changing them recomputes verdicts live;
 // the state survives a direct load through the URL hash.

@@ -9,13 +9,14 @@
 // a real derivative. Dev only. Usage: node tools/name-stem.mjs
 import { readFileSync } from 'node:fs';
 import { farmSteps } from './playbooks.mjs';
+import { TABLES } from './playbook-data.mjs';
 
 const snap = JSON.parse(readFileSync('/home/hatch/workspace/makefun-kit/input/snapshot.json', 'utf8'));
 await import(new URL('../dashboard/model.js', import.meta.url));
 const M = globalThis.RadarModel;
 
 const watch = new Set(snap.watchlist);
-const board = M.buildBoard(snap, { stepsFn: farmSteps }).rows; // 178 ranked rows
+const board = M.buildBoard(snap, { stepsFn: farmSteps, tables: TABLES }).rows; // 178 ranked rows
 const bySlug = {};
 for (const p of snap.protocols) bySlug[p.slug] = p;
 

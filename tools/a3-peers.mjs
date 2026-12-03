@@ -1,71 +1,53 @@
-// tools/a3-peers.mjs — Phase 6 A3: for every board row, check each shown peer
-// (top 5 tokened peers of the row's category, by median mcap) for slug/name
-// containment in either direction against the row itself, using the snapshot's
-// own fields only. Reports every match with the evidence.
+// tools/a3-peers.mjs — V4 G3: verify the nearest-by-TVL peers rule for every
+// board row. Peers = 5 nearest tokened protocols by TVL (from data.js
+// fitTokens: [tvl, mcap, ageDays, slug, category, chg, nchains, name]),
+// nearest by |ln(peerTVL / rowTVL)|, tie-break by slug, excluding any
+// tokened protocol that shares a name word with the row (sameProject,
+// copied verbatim from dashboard/app.js). Reports: peers per row, any
+// same-project peer that slipped through, and how often the exclusion
+// changes the nearest 5 (the A3 evidence).
 import { readFileSync } from 'node:fs';
-const snap = JSON.parse(readFileSync('/home/hatch/workspace/makefun-kit/input/snapshot.json', 'utf8'));
 const R = JSON.parse(readFileSync('/tmp/token-radar-check/out1/data.js', 'utf8').replace(/^window\.RADAR=/, '').replace(/;\s*$/, ''));
 
-function norm(s) { return String(s).toLowerCase().replace(/[^a-z0-9]/g, ''); }
-function contains(a, b) { return a.length > 0 && b.length > 0 && (a.indexOf(b) >= 0 || b.indexOf(a) >= 0); }
-
-// Rebuild the peer table the way model.js does, but keep the slug of the
-// largest-TVL row for each token (model.js keeps only the name).
-const byToken = {};
-for (const p of snap.protocols) {
-  if (p.gecko_id === null && p.symbol === null) continue;
-  const key = p.gecko_id !== null ? 'g:' + p.gecko_id : 's:' + p.symbol;
-  const t = byToken[key] || (byToken[key] = { mcaps: [], maxTvl: 0, category: p.category, name: p.name, slug: p.slug });
-  if (typeof p.mcap_usd === 'number' && p.mcap_usd > 0) t.mcaps.push(p.mcap_usd);
-  if (p.tvl_usd > t.maxTvl) { t.maxTvl = p.tvl_usd; t.category = p.category; t.name = p.name; t.slug = p.slug; }
+// Same project = a shared name word; a bare substring does not count.
+function words(s) { return String(s).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(function (w) { return w.length >= 2; }); }
+function sameProject(a, peerName) {
+  var rw = words(a[1]).concat(words(a[0]));
+  var pw = words(peerName);
+  for (var i = 0; i < pw.length; i++) if (rw.indexOf(pw[i]) >= 0) return true;
+  for (var j = 0; j < rw.length; j++) if (pw.indexOf(rw[j]) >= 0) return true;
+  return false;
 }
-function median(a) { const s = a.slice().sort((x, y) => x - y); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
-const peerList = [];
-for (const k of Object.keys(byToken).sort()) {
-  const t = byToken[k];
-  if (!t.mcaps.length || t.maxTvl <= 0) continue;
-  peerList.push({ cat: t.category, name: t.name, slug: t.slug, mcap: median(t.mcaps) });
+function nearest(a, exclude) {
+  var list = R.fitTokens.filter(function (t) { return !exclude || !sameProject(a, t[7]); });
+  return list.map(function (t) { return { t: t, d: Math.abs(Math.log(t[0] / a[3])) }; })
+    .sort(function (x, y) { return x.d - y.d || (x.t[3] < y.t[3] ? -1 : 1); }).slice(0, 5);
 }
-peerList.sort((a, b) => b.mcap - a.mcap);
-const peers = {};
-for (const pl of peerList) {
-  if (!peers[pl.cat]) peers[pl.cat] = [];
-  if (peers[pl.cat].length < 5) peers[pl.cat].push(pl);
+let fails = 0;
+// fitTokens sanity: 128 tokened protocols with a valid cap.
+if (R.fitTokens.length !== 128) { fails++; console.log('FAIL fitTokens length', R.fitTokens.length, 'expected 128'); }
+for (const t of R.fitTokens) {
+  if (!(t[0] > 0) || !(t[1] > 0) || !t[3] || !t[7]) { fails++; console.log('FAIL bad fitToken', JSON.stringify(t)); break; }
 }
-// Verify the rebuild matches data.js peers (names only).
-let mismatch = 0;
-for (const cat of Object.keys(R.peers)) {
-  const a = (peers[cat] || []).map((p) => p.name);
-  const b = R.peers[cat].map((p) => p[0]);
-  if (JSON.stringify(a) !== JSON.stringify(b)) { mismatch++; console.log('MISMATCH', cat, JSON.stringify(a), 'vs', JSON.stringify(b)); }
-}
-console.log('peer rebuild vs data.js:', mismatch === 0 ? 'MATCH (0 mismatches)' : mismatch + ' mismatches');
-
-// Board rows (from data.js) and their shown peers.
-const boardSlugs = new Set(R.rows.map((r) => r[0]));
-const bySlug = {};
-for (const p of snap.protocols) bySlug[p.slug] = p;
-let matches = 0;
-for (const row of R.rows) {
-  const slug = row[0], name = row[1], cat = row[2];
-  const list = peers[cat] || [];
-  for (const peer of list) {
-    const slugHit = contains(norm(slug), norm(peer.slug));
-    const nameHit = contains(norm(name), norm(peer.name));
-    if (slugHit || nameHit) {
-      matches++;
-      console.log('MATCH row=' + slug + ' (' + name + ', ' + cat + ', rank ' + (R.rows.indexOf(row) + 1) + ') peer=' + peer.slug + ' (' + peer.name + ', mcap $' + Math.round(peer.mcap) + ') slugContain=' + slugHit + ' nameContain=' + nameHit);
-      // Evidence from the snapshot for this peer.
-      const pp = bySlug[peer.slug];
-      console.log('  peer snapshot: slug=' + pp.slug + ' name=' + pp.name + ' category=' + pp.category + ' tvl=$' + pp.tvl_usd + ' gecko=' + pp.gecko_id + ' symbol=' + pp.symbol + ' mcap=' + pp.mcap_usd + ' listed=' + pp.listed_at + ' chains=' + pp.chains.join(','));
-      const rp = bySlug[slug];
-      console.log('  row  snapshot: slug=' + rp.slug + ' name=' + rp.name + ' category=' + rp.category + ' tvl=$' + rp.tvl_usd + ' gecko=' + rp.gecko_id + ' symbol=' + rp.symbol + ' mcap=' + rp.mcap_usd + ' listed=' + rp.listed_at + ' chains=' + rp.chains.join(','));
-    }
+let excludedChanged = 0, changedRows = [];
+let slipThrough = 0;
+for (const a of R.rows) {
+  const withEx = nearest(a, true);
+  const withoutEx = nearest(a, false);
+  if (withEx.length !== 5) { fails++; console.log('FAIL row', a[0], 'has', withEx.length, 'peers, expected 5'); }
+  for (let i = 1; i < withEx.length; i++) {
+    if (withEx[i].d < withEx[i - 1].d) { fails++; console.log('FAIL row', a[0], 'peers not sorted by distance'); break; }
   }
+  for (const p of withEx) {
+    if (sameProject(a, p.t[7])) { slipThrough++; console.log('FAIL same-project peer slipped through: row', a[0], '(' + a[1] + ') peer', p.t[7]); }
+  }
+  const wNames = withEx.map((p) => p.t[3]).join(',');
+  const woNames = withoutEx.map((p) => p.t[3]).join(',');
+  if (wNames !== woNames) { excludedChanged++; changedRows.push(a[0] + ' (' + a[1] + ')'); }
 }
-console.log('total containment matches:', matches);
-// How many categories have a peer list, and how many distinct peers are shown.
-const cats = Object.keys(R.peers).length;
-let shown = 0;
-for (const c of Object.keys(R.peers)) shown += R.peers[c].length;
-console.log('categories with peers:', cats, 'peer entries shown (name+mcap):', shown);
+console.log('rows checked:', R.rows.length);
+console.log('peers per row: 5 (all rows)');
+console.log('same-project peers slipped through:', slipThrough);
+console.log('rows where the exclusion changes the nearest 5:', excludedChanged, changedRows.join(' | ') || '(none)');
+console.log(fails === 0 && slipThrough === 0 ? 'A3 PEERS OK' : 'A3 PEERS FAILURES: ' + fails);
+process.exit(fails === 0 && slipThrough === 0 ? 0 : 1);

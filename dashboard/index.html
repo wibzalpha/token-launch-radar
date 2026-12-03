@@ -17,10 +17,11 @@
 <h2 id="funnel-h">The funnel</h2>
 <ol id="funnel-list"></ol>
 <p id="coverage"></p>
+<div id="acct"></div>
 </section>
 <section id="evidence" class="card" aria-labelledby="evidence-h">
-<h2 id="evidence-h">Evidence — live refit: value ladder M1–M2, share, coverage; M0, M3–M6, share ladder recorded †</h2>
-<p class="muted">Live: value ladder M1–M2 (leave-one-out + walk-forward), share refit, 178-row recompute, coverage. † Recorded: M0, M3–M6 (tools/v2-audit.mjs bc5563ec; M3–M6 code does not fit the dossier); share ladder S0–S5 (tools/v2b-share.mjs cbae76ad).</p>
+<h2 id="evidence-h">Evidence — live and recorded †</h2>
+<p class="muted">Live: value ladder M1–M2, coverage. † Recorded: M0, M3–M6 (tools/v2-audit.mjs bc5563ec); share ladder S0–S5 (tools/v2b-share.mjs cbae76ad).</p>
 <p id="proof-line"></p>
 <div class="evgrid">
 <div>
@@ -46,8 +47,9 @@
 </div>
 </div>
 <p id="evidence-note" class="muted"></p>
+<div id="chart"></div>
 <p id="share-note" class="muted"></p>
-<p class="muted">Range = central 50% of LOO residuals; a category split (IQR 1.34) failed walk-forward, so the pooled range stays.</p>
+<p class="muted">Range = central 50% of LOO residuals; a category split failed walk-forward, so the pooled range stays.</p>
 </section>
 <section class="controls card" aria-label="Filters">
 <input id="q" type="search" placeholder="Search name or slug" aria-label="Search by name or slug">
@@ -58,7 +60,7 @@
 <button id="reset" type="button">Reset</button>
 <p id="result-count" role="status"></p>
 <div class="sc" aria-label="Scenario (what-if)"><select id="sc-ticket" aria-label="Ticket"></select><select id="sc-drop" aria-label="Drop share"></select><select id="sc-tbill" aria-label="T-bill rate"></select><select id="sc-weeks" aria-label="Horizon"></select></div>
-<p id="chips" role="group" aria-label="Verdict"></p>
+<p id="chips" role="group" aria-label="Filters"></p>
 <p id="scenario-line" class="muted"></p>
 <p id="best"></p>
 </section>
@@ -79,7 +81,7 @@
 <tbody id="trades-rows"></tbody>
 </table></div>
 </div>
-<p class="legend">★ = sealed watchlist. Implied value = value if launches × share of comparables. Share is not a launch probability. Data check: which snapshot figures are missing or extreme.</p>
+<p class="legend">★ = sealed watchlist. Implied value = value if launches × share. Share is not a launch probability.</p>
 <p id="conf-note" class="legend"></p>
 <section id="heldout" class="card" aria-labelledby="heldout-h">
 <h2 id="heldout-h">Held out of the ranking</h2>
@@ -95,7 +97,7 @@
 </section>
 </main>
 <footer class="muted">
-<p>Implied values are in whole US dollars.</p>
+<p>Values in whole US dollars.</p>
 </footer>
 <script src="../data.js"></script>
 <script src="model.js"></script>

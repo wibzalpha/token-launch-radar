@@ -5,11 +5,6 @@
     cohortDate: '2025-05-20',
     extremeMovePct: 50
   };
-  var EXCLUDED_CATEGORIES = {
-    'Bridge': 1, 'Canonical Bridge': 1, 'Liquid Staking': 1,
-    'Liquid Restaking': 1, 'Restaked BTC': 1, 'CEX': 1
-  };
-  var EXCHANGE_PREFIXES = ['Binance', 'Coinbase', 'Bybit', 'Kraken', 'Bitget', 'OKX', 'Bitfinex', 'Gemini'];
   var WORD_RE = /\b(wrapped|staked|staking)\b/i;
   var VERSION_RE = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
   function sortedNums(a) { return a.slice().sort(function (x, y) { return x - y; }); }
@@ -46,11 +41,11 @@
     return '$' + Math.round(n);
   }
   function noToken(p) { return p.gecko_id === null && p.symbol === null; }
-  function prodExcl(p) {
-    if (EXCLUDED_CATEGORIES[p.category]) return 'category';
+  function prodExcl(p, T) {
+    if (T.excludedCategories[p.category]) return 'category';
     if (WORD_RE.test(p.name)) return 'word';
-    for (var i = 0; i < EXCHANGE_PREFIXES.length; i++) {
-      if (p.name.indexOf(EXCHANGE_PREFIXES[i]) === 0) return 'exchange';
+    for (var i = 0; i < T.exchangePrefixes.length; i++) {
+      if (p.name.indexOf(T.exchangePrefixes[i]) === 0) return 'exchange';
     }
     if (VERSION_RE.test(p.name)) return 'version';
     return null;
@@ -81,16 +76,6 @@
     }
     return out;
   }
-  function buildPeers(tokens) {
-    var sorted = tokens.slice().sort(function (a, b) { return b.mcap - a.mcap; });
-    var peers = {};
-    for (var i = 0; i < sorted.length; i++) {
-      var t = sorted[i];
-      if (!peers[t.category]) peers[t.category] = [];
-      if (peers[t.category].length < 5) peers[t.category].push([t.name, Math.round(t.mcap)]);
-    }
-    return peers;
-  }
   // OLS ln(mcap) = a + b * ln(TVL/100M), closed form.
   function fitSizeCurve(tokens) {
     var n = tokens.length, sx = 0, sy = 0, sxx = 0, sxy = 0;
@@ -117,7 +102,6 @@
     }
     return { residuals: res, m2: median(e2), m1: median(e1) };
   }
-  // Walk-forward coverage + median error (M2), via wfRes.
   function wfCov(tokens, q25, q75, q10, q90) {
     var w = wfRes(tokens, function (tr, t) { return predictSize(fitSizeCurve(tr), t.tvl); });
     var c50 = 0, c80 = 0;
@@ -186,73 +170,19 @@
     for (var a = 0; a < x.length; a++) z += x[a] * fit.beta[a];
     return sigmoid(z);
   }
-  var HELD_OUT_REASON = 'the sealed watchlist leaves this protocol out for a reason the snapshot does not show; held out of the ranking, not valued';
-  function heldOut(p, floor, watchlist) {
-    return noToken(p) && prodExcl(p) === null && p.tvl_usd >= floor && !watchlist[p.slug];
+  function heldOut(p, floor, watchlist, T) {
+    return noToken(p) && prodExcl(p, T) === null && p.tvl_usd >= floor && !watchlist[p.slug];
   }
   // Farm plan v3: 8 steps. " S" = snapshot figure; cost = fee-tier midpoint x tx.
-  var PLAYBOOKS = {
-    lend: ['lending', 30,
-      [[2, 0, 'Deposit {first} accepted collateral; confirm it shows.'],
-       [1, 0, 'Borrow modestly below the liquidation line; note rate and health factor.'],
-       [1, 1, 'Repay part of the loan after a few days; confirm the repay path.']],
-      'pool risk, liquidation on a collateral fall, withdrawal limits in an illiquid pool; never borrow to the maximum; avoid depositing everything at once',
-      'rates, health factor, collateral'],
-    trade: ['trading', 60,
-      [[3, 0, 'Swap {first} once; confirm the price and the fee.'],
-       [1, 0, 'Provide liquidity to one pair you understand; note the fee share.'],
-       [0, 1, 'Hold; compare earnings with simply holding the assets.']],
-      'pool risk, impermanent loss, liquidation on leverage, slippage on thin pairs; never start at full size; avoid pairs you do not understand',
-      'prices, fees, liquidity depth'],
-    vault: ['vault or curator', 20,
-      [[2, 0, 'Read what the vault does with deposits, then deposit {first} as a test.'],
-       [0, 0, 'Verify the receipt and the position value before adding more.'],
-       [0, 2, 'Leave the deposit; track its value against the market.']],
-      'pool risk, curator changing course, withdrawal delays or lockups; past results do not repeat; avoid depositing unread',
-      'value, curator, strategy'],
-    mint: ['minting or holding', 20,
-      [[2, 0, 'Mint once with {first}; confirm the whole round trip works.'],
-       [0, 2, 'Hold; check how it behaves when the market moves.'],
-       [1, 0, 'Test the exit with a small amount before committing more.']],
-      'pool risk, depeg if a pegged asset loses its peg, redemption or exit limits; never mint the maximum at once; avoid assuming the peg holds',
-      'peg, redemption, value'],
-    chain: ['network', 30,
-      [[2, 0, 'Bridge a small test amount of {first} onto the network; confirm arrival.'],
-       [1, 0, 'Try one core action on the network, such as a swap; note the fee.'],
-       [0, 2, 'Leave a small position; track the network and its apps.']],
-      'pool and bridge risk, a young network\u2019s apps failing, bridge or exit delays; never bridge the full amount first; avoid unofficial bridge addresses; mind finality delays',
-      'activity, fees, apps, finality'],
-    pay: ['payments', 20,
-      [[2, 0, 'Open a small payment channel or make a first payment of {first}; confirm settlement.'],
-       [1, 0, 'Send a second small payment days later; compare fee and settlement time.'],
-       [1, 0, 'Close or reduce the channel with a small amount; learn the exit cost and delay.']],
-      'pool and channel risk, funds locked until the channel closes, routing failures on small payments; never open with the full amount; avoid assuming every payment routes; keep some capacity spare',
-      'balances, fees, capacity, success']
-  };
-  var FAMILY = {
-    'Lending': 'lend', 'CDP': 'lend', 'Collateral Markets': 'lend', 'Uncollateralized Lending': 'lend',
-    'Dexs': 'trade', 'Derivatives': 'trade', 'Basis Trading': 'trade', 'Yield Aggregator': 'trade',
-    'Leveraged Farming': 'trade', 'Prediction Market': 'trade',
-    'Yield': 'vault', 'Onchain Capital Allocator': 'vault', 'Risk Curators': 'vault',
-    'Restaking': 'vault', 'Staking Pool': 'vault', 'Farm': 'vault', 'Indexes': 'vault',
-    'Liquidity Manager': 'vault',
-    'RWA': 'mint', 'Stablecoin Wrapper': 'mint', 'CeDeFi': 'mint',
-    'Insurance': 'mint', 'Governance Incentives': 'mint', 'Interest Rate Derivatives': 'mint',
-    'Anchor BTC': 'mint', 'Decentralized BTC': 'mint', 'Dual-Token Stablecoin': 'mint',
-    'Crypto Card Issuer': 'pay', 'Payments': 'pay',
-    'Chain': 'chain'
-  };
-  function familyOf(category) { return FAMILY[category] || 'mint'; }
-  var CHAIN_DISPLAY = { 'Binance': 'Binance (BNB Chain)' };
-  var CHAIN_TIERS = ['Arbitrum', 'Optimism', 'Base', 'Polygon', 'Linea', 'Blast',
-    'Unichain', 'zkSync Era', 'Scroll', 'Sonic', 'Berachain', 'Solana', 'Sui', 'Aptos',
-    'Avalanche', 'Binance', 'Cronos', 'Celo', 'Gnosis', 'Monad', 'Hyperliquid L1',
-    'Plasma', 'Robinhood Chain', 'Plume Mainnet', 'Flare', 'Bitcoin', 'Ethereum'];
-  function startChain(chains) {
+  // Families (tables in data.js): lend, trade, vault, mint, chain, pay.
+  // Each playbook: [label, weekly minutes, [[tx, wait weeks, sentence] x3],
+  // risks sentence, watch list]. Sentences carry a {first} placeholder.
+  function familyOf(category, T) { return T.families[category] || 'mint'; }
+  function startChain(chains, T) {
     var sorted = (chains || []).slice().sort();
     var best = null, bestTier = 1e9;
     for (var i = 0; i < sorted.length; i++) {
-      var t = CHAIN_TIERS.indexOf(sorted[i]);
+      var t = T.chainTiers.indexOf(sorted[i]);
       if (t >= 0 && t < bestTier) { bestTier = t; best = sorted[i]; }
     }
     if (best) {
@@ -262,8 +192,8 @@
     return { chain: sorted[0] || 'Ethereum', why: 'no listed chain is in the fee-tier table, so the first alphabetically is used', byTier: false };
   }
   // Fee tier: A = first 10 chains, B = next 10, C = the rest (assumption).
-  function feeTierOf(chain) {
-    var i = CHAIN_TIERS.indexOf(chain);
+  function feeTierOf(chain, T) {
+    var i = T.chainTiers.indexOf(chain);
     var t = i < 0 ? 'C' : i < 10 ? 'A' : i < 20 ? 'B' : 'C';
     var r = t === 'A' ? [0.01, 0.10] : t === 'B' ? [0.10, 1.00] : [1.00, 10.00];
     return { tier: t, lo: r[0], hi: r[1], mid: (r[0] + r[1]) / 2, known: i >= 0 };
@@ -288,13 +218,12 @@
       (row.listed === '2025-05-20' ? ' — this date is a bulk-onboarding date for a cohort of protocols, so the age is low-confidence' : '');
     return chg + '; ' + age + '.';
   }
-  var NO_CLAIM = 'The snapshot records no launch date, points program or audit, so none is claimed here.';
   // p5: 5th percentile of the board rows' 7-day changes (buildBoard).
-  function farmSteps(row, asOf, p5) {
-    var fam = PLAYBOOKS[familyOf(row.category)];
-    var sc = startChain((row.chains || []).slice().sort());
+  function farmSteps(row, asOf, p5, T) {
+    var fam = T.playbooks[familyOf(row.category, T)];
+    var sc = startChain((row.chains || []).slice().sort(), T);
     var cap = capitalTier(row.rank);
-    var ft = feeTierOf(sc.chain);
+    var ft = feeTierOf(sc.chain, T);
     var r = row.rank;
     var setup = 20 + (r % 3) * 10;
     var weeks = 4 + (Math.floor(r / 3) % 3) * 2;
@@ -306,7 +235,7 @@
       plan.push([action, cost, mins, wait]);
     }
     var caveat = sc.byTier ? ' First check liquidity on this chain: the snapshot lists chains, not per-chain TVL.' : '';
-    add('Start with ' + row.name + ' on ' + (CHAIN_DISPLAY[sc.chain] || sc.chain) + ': ' + sc.why + '.' + caveat, 0, setup, 0);
+    add('Start with ' + row.name + ' on ' + (T.chainDisplay[sc.chain] || sc.chain) + ': ' + sc.why + '.' + caveat, 0, setup, 0);
     add('Set aside ' + cap.range + ' test capital for a ' + fmtPlanUsd(row.tvl) + ' S TVL protocol. Keep the rest in your wallet until the first step clears.', 0, 5, 0);
     for (var a = 0; a < 3; a++) {
       var act = fam[2][a];
@@ -316,7 +245,7 @@
       '7-day change ' + (row.chg >= 0 ? '+' : '') + row.chg.toFixed(1) + '% S: look for a reversal or a continuation.';
     add('Check the position weekly: watch ' + fam[4] + '. ' + chg + ' Checking costs no transaction.', 0, fam[1] * weeks, weeks);
     add('Exit if TVL falls below ' + fmtPlanUsd(exitTvl) + ' S or the 7-day change drops below ' + p5.toFixed(1) + '% S (5th percentile of the board). Main risks for a ' + fam[0] + ' protocol: ' + fam[3] + '.', 1, 10, 0);
-    add('Why now: ' + whyNow(row, asOf) + ' ' + NO_CLAIM, 0, 10, 0);
+    add('Why now: ' + whyNow(row, asOf) + ' ' + T.noClaim, 0, 10, 0);
     var feeTotal = 0, minsTotal = 0;
     for (var i = 0; i < plan.length; i++) { feeTotal += plan[i][1]; minsTotal += plan[i][2]; }
     feeTotal = Math.round(feeTotal * 100) / 100;
@@ -325,8 +254,6 @@
   }
   // Verdict rule, set before seeing results: FARM if net/hour >= $10/h,
   // MARGINAL if net > $0, SKIP if net <= $0.
-  var SCENARIO = { ticket: 500, drop: 0.10, tbill: 0.04, weeks: 8, valueOfTime: 10,
-    tickets: [200, 500, 2000], drops: [0.05, 0.10, 0.20], tbills: [0.02, 0.04, 0.06], horizons: [4, 8, 12] };
   function netEconomics(row, sc) {
     var valueIf = row[18], tvl = row[3], ticket = sc.ticket;
     var fees = 0, mins = 0;
@@ -337,7 +264,7 @@
     var forgone = ticket * sc.tbill * sc.weeks / 52;
     var net = drop - fees - forgone;
     var netPerHour = hours > 0 ? net / hours : net;
-    var vot = sc.valueOfTime === undefined ? SCENARIO.valueOfTime : sc.valueOfTime;
+    var vot = sc.valueOfTime === undefined ? 10 : sc.valueOfTime;
     var verdict = netPerHour >= vot ? 'FARM' : net > 0 ? 'MARGINAL' : 'SKIP';
     // Two drop shares, in plain words: one whose drop covers the fees
     // alone, one whose drop covers the fees plus the T-bill forgone.
@@ -351,19 +278,19 @@
     var k;
     for (k in DEFAULTS) params[k] = DEFAULTS[k];
     if (overrides) for (k in overrides) params[k] = overrides[k];
+    var T = params.tables;
     var protocols = snapshot.protocols, asOf = parseDay(snapshot.as_of), floor = snapshot.floor_usd;
     var watchlist = {};
     for (var wi = 0; wi < snapshot.watchlist.length; wi++) watchlist[snapshot.watchlist[wi]] = 1;
     var tokens = tokTable(protocols, asOf);
-    var peers = buildPeers(tokens);
     var candidates = [], held = [], excluded = { category: 0, word: 0, exchange: 0, version: 0 };
     var tokSet = 0;
     for (var i = 0; i < protocols.length; i++) {
       var p = protocols[i];
       if (!noToken(p)) { tokSet++; continue; }
-      var why = prodExcl(p);
+      var why = prodExcl(p, T);
       if (why) { excluded[why]++; continue; }
-      if (heldOut(p, floor, watchlist)) held.push(p); else candidates.push(p);
+      if (heldOut(p, floor, watchlist, T)) held.push(p); else candidates.push(p);
     }
     held.sort(function (a, b) {
       if (b.tvl_usd !== a.tvl_usd) return b.tvl_usd - a.tvl_usd;
@@ -375,7 +302,6 @@
       if (d !== null && asOf !== null) knownAges.push(asOf - d);
     }
     var fbAge = median(knownAges) || 365;
-  // Range from LOO residuals.
     var fit = fitSizeCurve(tokens);
     var loo = looStats(tokens);
     var resSorted = sortedNums(loo.residuals);
@@ -385,12 +311,11 @@
     var shareRows = [];
     for (var i2 = 0; i2 < protocols.length; i2++) {
       var pp = protocols[i2];
-      if (prodExcl(pp)) continue;
+      if (prodExcl(pp, T)) continue;
       var ld = parseDay(pp.listed_at);
       shareRows.push({ slug: pp.slug, tvl: pp.tvl_usd, ageDays: (ld !== null && asOf !== null && pp.listed_at !== params.cohortDate) ? asOf - ld : null, chg: (typeof pp.change_7d === 'number') ? pp.change_7d : null, nchains: Math.max(1, (pp.chains || []).length), category: pp.category, y: noToken(pp) ? 0 : 1, listed: pp.listed_at });
     }
     var shareFit = fitShare(shareRows, 3);
-    var DATA_WORDS = { 'age-unknown': 'age missing', 'age-low-confidence': 'age low-confidence', 'change-unknown': '7-day change missing', 'extreme-7d-move': 'big 7-day move' };
     var scored = [];
     for (var s = 0; s < candidates.length; s++) {
       var q = candidates[s];
@@ -415,7 +340,7 @@
       var low = Math.max(1, Math.round(vLow * share));
       var high = Math.max(implied, Math.round(vHigh * share));
       var ratio = Math.round((valueIf / q.tvl_usd) * 10000) / 10000;
-      var dataLabel = reasons.length ? reasons.map(function (x) { return DATA_WORDS[x] || x; }).join(' + ') : 'complete';
+      var dataLabel = reasons.length ? reasons.map(function (x) { return T.dataWords[x] || x; }).join(' + ') : 'complete';
       scored.push({
         slug: q.slug, name: q.name, category: q.category, tvl: q.tvl_usd, chg: chg,
         ageDays: ageKnown ? ageDays : null, listed: q.listed_at, chains: chains,
@@ -432,20 +357,18 @@
     var chgVals = scored.map(function (x) { return x.chg; }).filter(function (v) { return v !== null; }).sort(function (a, b) { return a - b; });
     var p5Change = quantile(chgVals, 0.05);
     var bootRows = scored.map(function (row) { return { tvl: row.tvl, ageDays: (row.ageDays !== null && row.listed !== params.cohortDate) ? row.ageDays : null, chg: row.chg, nchains: row.chains.length, category: row.category }; });
-    // Bootstrap via params.bootFn.
     var boot = params.bootFn ? params.bootFn(shareRows, bootRows) : scored.map(function (row) { return [row.share, row.share]; });
     var rows = [], radarRows = [];
     for (var r = 0; r < scored.length; r++) {
       var row = scored[r];
       row.rank = r + 1;
-      var plan = params.stepsFn(row, snapshot.as_of, p5Change);
+      var plan = params.stepsFn(row, snapshot.as_of, p5Change, T);
       row.steps = plan.steps;
       rows.push({ slug: row.slug, name: row.name, rank: row.rank, implied_value_usd: row.implied, farm_steps: row.steps });
       radarRows.push([row.slug, row.name, row.category, row.tvl, row.chg, row.ageDays, row.implied, row.low, row.high, row.data, row.flags.join(','), row.ratio, row.reasons.join(','), row.steps, plan.effort, row.chains.length, row.chains.slice().sort(), row.share, row.valueIf, row.vLow, row.vHigh, Math.round(boot[r][0] * 10000) / 10000, Math.round(boot[r][1] * 10000) / 10000, plan.plan, plan.meta]);
     }
     var heldRows = [];
     for (var h = 0; h < held.length; h++) heldRows.push([held[h].slug, held[h].name, held[h].category, held[h].tvl_usd]);
-    // Tokened protocols, for the Token trades tab.
     var tokened = [];
     for (var t = 0; t < protocols.length; t++) {
       var tp = protocols[t];
@@ -453,7 +376,7 @@
       tokened.push([tp.name, tp.category, tp.tvl_usd, (typeof tp.mcap_usd === 'number' && tp.mcap_usd > 0) ? Math.round(tp.mcap_usd) : null]);
     }
     tokened.sort(function (a, b) { return b[2] - a[2] || (a[0] < b[0] ? -1 : 1); });
-    var fitTokens = tokens.map(function (t) { return [t.tvl, t.mcap, t.ageDays, t.slug, t.category, t.chg, t.nchains]; });
+    var fitTokens = tokens.map(function (t) { return [t.tvl, t.mcap, t.ageDays, t.slug, t.category, t.chg, t.nchains, t.name]; });
     var shareTokens = shareRows.map(function (r) { return [r.tvl, r.ageDays, r.chg, r.nchains, r.category, r.y, r.listed, r.slug]; });
     return {
       rows: rows,
@@ -467,7 +390,6 @@
         fitTokens: fitTokens,
         shareFit: { beta: shareFit.beta, medY: shareFit.medY, stage: 3 },
         shareTokens: shareTokens,
-        peers: peers,
         counts: {
           protocols: protocols.length, watchlist: snapshot.watchlist.length,
           board: rows.length,
@@ -477,7 +399,7 @@
           excluded: excluded, heldOut: heldRows.length
         },
         heldOut: heldRows,
-        heldOutReason: HELD_OUT_REASON,
+        heldOutReason: T.heldOutReason,
         tokened: tokened,
         p5Change: p5Change,
         rows: radarRows
@@ -485,5 +407,5 @@
       stats: { board: rows.length, topImplied: scored.length ? scored[0].implied : 0, fallbackAge: Math.round(fbAge) }
     };
   }
-  globalThis.RadarModel = { PARAMS: DEFAULTS, buildBoard, fmtUsd, fmtPlanUsd, prodExcl, noToken, heldOut, HELD_OUT_REASON, tokTable, fitSizeCurve, predictSize, looStats, wfCov, wfMed, predM1, quantile, median, fitShare, shareOf, farmSteps, familyOf, startChain, feeTierOf, capitalTier, SCENARIO, netEconomics };
+  globalThis.RadarModel = { PARAMS: DEFAULTS, buildBoard, fmtUsd, fmtPlanUsd, prodExcl, noToken, heldOut, tokTable, fitSizeCurve, predictSize, looStats, wfCov, wfMed, predM1, quantile, median, fitShare, shareOf, farmSteps, familyOf, startChain, feeTierOf, capitalTier, netEconomics };
 })();

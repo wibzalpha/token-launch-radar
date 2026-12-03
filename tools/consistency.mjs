@@ -53,6 +53,9 @@ for (let i = 0; i < 5; i++) {
 }
 check('1-board first 5 rows (name, TVL, value-if, implied) match data.js', rowsOk);
 check('1-board header counts match data.js', (await page.textContent('#counts')).includes('178 rows'));
+// --- V4 G1: accounting bar — all 758 protocols in exclusive buckets, live sum.
+check('accounting bar sums to 758 of 758 screened', (await page.$eval('#acct', (e) => e.textContent)).includes('758 of 758'));
+check('accounting bar has 9 buckets', (await page.$$('#acct svg rect')).length === 9);
 // --- Verdicts + net/hour (V2-C Part B): every board row's verdict and
 // net/hour must equal Node's netEconomics at the default scenario.
 const pageVerd = await page.$$eval('#rows tr', (rs) => rs.map((r) => {
@@ -85,7 +88,7 @@ await page.waitForSelector('#rows tr');
 // --- F3 (V2-D): exactly one verdict chip filled, tabs show the active pane.
 await page.goto(URL + '#filter=~~~~~MARGINAL');
 await page.waitForSelector('#rows tr');
-const chipStates = await page.$$eval('#chips .chip', (cs) => cs.map((c) => [c.textContent.trim(), c.classList.contains('on')]));
+const chipStates = await page.$$eval('#chips .chip[data-v]', (cs) => cs.map((c) => [c.textContent.trim(), c.classList.contains('on')]));
 const onChips = chipStates.filter((s) => s[1]);
 check('exactly one verdict chip is filled, and it is MARGINAL', onChips.length === 1 && onChips[0][0].startsWith('MARGINAL'), JSON.stringify(chipStates));
 const tabOn = await page.$$eval('[role="tablist"] .chip', (cs) => cs.map((c) => [c.textContent.trim(), c.classList.contains('on')]));
@@ -107,7 +110,29 @@ check('proof: ledger 758', proofText.includes('ledger 758'));
 check('proof: held-out error size curve vs flat median', proofText.includes('×3.40') && proofText.includes('×5.07'));
 const refitM = proofText.match(/refit ([\d.]+)s/);
 check('proof: live refit time shown and under 3s', refitM !== null && parseFloat(refitM[1]) < 3, refitM ? refitM[1] + 's' : 'no time shown');
-check('evidence heading says live refit except marked cells', (await page.textContent('#evidence-h')).includes('live refit') && (await page.textContent('#evidence-h')).includes('†'));
+check('evidence heading says live and recorded †', (await page.textContent('#evidence-h')).includes('live') && (await page.textContent('#evidence-h')).includes('†'));
+// --- V4 G2: size-curve chart — 128 tokened dots, 178 ranked on the curve,
+// fitted curve + 50% band, log-scale caption.
+check('size-curve chart has 128 tokened dots', (await page.$$('#chart svg circle[fill="#1565c0"]')).length === 128);
+check('size-curve chart marks the 178 ranked rows on the curve', (await page.$$('#chart svg circle[fill="none"]')).length === 178);
+check('size-curve chart has a fitted curve and a 50% band', (await page.$$('#chart svg polyline')).length === 1 && (await page.$$('#chart svg polygon')).length === 1);
+check('size-curve caption names the 128 dots and the log scales', (await page.$eval('#chart', (e) => e.textContent)).includes('128 tokened protocols') && (await page.$eval('#chart', (e) => e.textContent)).includes('log scales'));
+// --- V4 G5: tier chips, click + hash restore.
+const tierChips = await page.$$eval('#chips .chip[data-t]', (cs) => cs.map((c) => c.textContent.trim()));
+check('tier chips: All, Watchlist, Early, Off-list', tierChips.length === 4 && tierChips.includes('Watchlist') && tierChips.includes('Early') && tierChips.includes('Off-list'), tierChips.join(', '));
+await page.click('#chips .chip[data-t="watchlist"]');
+await page.waitForFunction(() => document.querySelector('#result-count').textContent.includes('40 of 178'));
+check('Watchlist tier click shows 40 rows', (await page.textContent('#result-count')).includes('40 of 178'));
+await page.goto(URL + '#filter=~~~~~~early');
+await page.waitForSelector('#rows tr');
+check('Early tier on direct load shows 138 rows', (await page.textContent('#result-count')).includes('138 of 178'));
+const tierOn = await page.$$eval('#chips .chip[data-t]', (cs) => cs.filter((c) => c.classList.contains('on')).map((c) => c.textContent.trim()));
+check('Early tier chip is filled on direct load', tierOn.length === 1 && tierOn[0] === 'Early', tierOn.join(', '));
+await page.goto(URL + '#filter=~~~~~~offlist');
+await page.waitForTimeout(400);
+check('Off-list tier shows the held-out message, empty board', (await page.textContent('#result-count')).includes('20 held out') && (await page.$$('#rows tr')).length === 0);
+await page.goto(URL);
+await page.waitForSelector('#rows tr');
 const evSection = await page.$eval('#evidence', (e) => e.textContent);
 check('evidence section never claims "every number" is live', !/every number/i.test(evSection));
 check('evidence legend names both audit scripts', evSection.includes('tools/v2-audit.mjs') && evSection.includes('tools/v2b-share.mjs'));
@@ -181,6 +206,23 @@ check('2-detail share with coefficients', dt.includes('Share of comparables') &&
 check('2-detail share uncertainty from the bootstrap', dt.includes('Share uncertainty') && dt.includes('±') && dt.includes('100 seeded bootstrap refits'));
 check('2-detail implied = value x share, cohort average', dt.includes('Implied value') && dt.includes(fmt(d[18]) + ' × ' + Math.round(d[17] * 100) + '%') && dt.includes('Cohort average'));
 check('2-detail range wording (D19: coverage value-if only)', dt.includes('Coverage: value-if only') && dt.includes('none for the product range'));
+// --- V4 G3: position percentiles + 5 nearest tokened peers by TVL.
+check('2-detail position line (TVL, share, value-if ranks)', dt.includes('Position') && dt.includes('TVL above') && dt.includes('/178') && dt.includes('share #') && dt.includes('value-if #'));
+const peerRows = await page.$$eval('#detail table', (ts) => { const t = ts.find((x) => x.querySelectorAll('thead th').length === 5); return t ? [...t.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll('td')].map((d) => d.textContent.trim())) : []; });
+check('2-detail peers table has 5 rows', peerRows.length === 5, peerRows.length + ' rows');
+let peersOk = peerRows.length === 5;
+for (const pr of peerRows) {
+  const ft = R.fitTokens.find((t) => t[7] === pr[0]);
+  if (!ft || fmt(ft[0]) !== pr[1] || fmt(ft[1]) !== pr[2] || (ft[1] / ft[0]).toFixed(2) !== pr[3] || fmt(M.predictSize(R.fit, ft[0])) !== pr[4]) peersOk = false;
+}
+check('2-detail peers are tokened protocols with matching TVL, cap, Cap/TVL and curve prediction', peersOk, peerRows.map((r) => r[0]).join(', '));
+check('2-detail peers note says peers do not set the value', dt.includes('Peers do not set this row') && dt.includes('the curve does'));
+// --- V4 G4: verdict/data pills carry a symbol (not colour alone); S tags boxed.
+const verdChipClass = await page.$eval('#rows tr td:nth-child(10) .chip', (e) => e.className);
+check('verdict pill carries a symbol class (not colour alone)', verdChipClass.split(' ').some((c) => ['vf', 'vm', 'vs'].includes(c)), verdChipClass);
+check('data-check cells are pills (178 rows)', (await page.$$('#rows tr td:nth-child(9) .chip')).length === 178);
+check('snapshot figures in the plan carry a boxed S', (await page.$$('#detail .plan-table .stag')).length > 0);
+check('snapshot figures in the breakdown carry a boxed S', (await page.$$('#detail dl .stag')).length > 0);
 // --- F1 (V2-D): two drop-share rows with plain labels, no "break-even".
 const neV = M.netEconomics(d, SC);
 const feesPct = (neV.breakeven * 100).toFixed(1) + '%';
@@ -214,11 +256,12 @@ check('2-detail farm plan has 9 steps + total', planRows.length === 10);
 check('2-detail verify step is first, names the DefiLlama slug', planRows[0].includes("Verify first: find 'veda' on DefiLlama") && planRows[0].includes('Veda'));
 check('2-detail farm plan second step matches data.js', dt.includes(d[13][0].slice(0, 60)));
 check('2-detail board.json implied agrees with data.js', boardBySlug['veda'].implied_value_usd === d[6]);
-// A3: OnRe's detail must not list "Re" as a comparable peer (same-project check).
+// A3 (V4 G3): OnRe's nearest-by-TVL peers must not list "Re" (same-project
+// check: "re" is a word in "OnRe"). The peers table is the 5-column table.
 await page.goto(URL + '#detail=onre');
 await page.waitForFunction(() => !document.querySelector('#detail').hidden);
-const onreText = await page.$eval('#detail', (e) => e.textContent);
-check('OnRe peer list omits "Re" (A3)', !onreText.includes('Re — mcap'), onreText.includes('Re — mcap') ? 'Re still listed' : 'Re omitted');
+const onrePeers = await page.$$eval('#detail table', (ts) => { const t = ts.find((x) => x.querySelectorAll('thead th').length === 5); return t ? [...t.querySelectorAll('tbody tr td:first-child')].map((d) => d.textContent.trim()) : []; });
+check('OnRe peer list has 5 rows and omits "Re" (A3)', onrePeers.length === 5 && !onrePeers.includes('Re'), onrePeers.join(', '));
 
 // --- 3-filtered.png: RWA + data check complete, 12 rows (filter mechanics).
 await page.goto(URL + '#filter=RWA~~complete');

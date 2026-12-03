@@ -14,6 +14,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSy
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { shareBoot } from './tools/share-boot.mjs';
+import { TABLES } from './tools/playbook-data.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 
@@ -80,15 +81,31 @@ const SHARE_LADDER = { rows: [
   { stage: 4, cvBrier: 0.1993, wfBrier: 0.2274, sign: 100, verdict: 'dropped' },
   { stage: 5, cvBrier: 0.2003, wfBrier: 0.2267, sign: 68, verdict: 'not reached' } ],
   winner: 3, wfN: 192, wfTrain: 191 };
+// Value ladder, recorded part (tools/v2-audit.mjs): M0 and M3-M6 LOO/WF errors.
+// M1/M2 are live (model.js looStats + wfMed/wfCov). Moved from dashboard/app.js
+// in V4 Part 0c: recorded data, not code; the display code stays in dashboard/.
+const RECORDED_LADDER = { suf: ['v1 model', 'flat median', 'size curve', '+ category', '+ 7-day growth', '+ years listed', '+ chain count'],
+  rec: { M0: [4.913, 5.0348], M3: [3.741, 3.082], M4: [3.880, 3.259], M5: [3.847, 20.160], M6: [3.895, 65.037] } };
 
-const { rows, radar, stats } = RadarModel.buildBoard(snapshot, { stepsFn: RadarModel.farmSteps, bootFn: shareBoot, shareLadder: SHARE_LADDER });
+const { rows, radar, stats } = RadarModel.buildBoard(snapshot, { stepsFn: RadarModel.farmSteps, bootFn: shareBoot, shareLadder: SHARE_LADDER, tables: TABLES });
 radar.method = METHOD;
 radar.disclosures = DISCLOSURES;
+radar.tables = TABLES;
+radar.recordedLadder = RECORDED_LADDER;
+// Scenario defaults + board labels (moved from dashboard in V4 Part 0e:
+// display data, not code; the page reads them from data.js).
+const SCENARIO = { ticket: 500, drop: 0.10, tbill: 0.04, weeks: 8, valueOfTime: 10,
+  tickets: [200, 500, 2000], drops: [0.05, 0.10, 0.20], tbills: [0.02, 0.04, 0.06], horizons: [4, 8, 12] };
+radar.scenario = SCENARIO;
+radar.colLabels = ['Rank', 'Protocol', 'Category', 'TVL', 'Value if launches', 'Implied value', 'Share', '7d', 'Data check', 'Verdict', 'Net/hour'];
+radar.dataLabels = ['complete', 'age missing', 'age low-confidence', '7-day change missing', 'big 7-day move'];
 // F2 seal (V3): fingerprint of the model functions the page executes live.
 // The page recomputes the same hash from Function.prototype.toString and
 // compares it with this recorded value; identical means the same code
 // produced board.json. (main.ts is not a dashboard file, so this costs no
-// dossier bytes.) Verified deterministic: Node and browser agree (39caf1c3).
+// dossier bytes.) Verified deterministic: Node and browser agree (a402d01b;
+// was 39caf1c3 in V3; changed in V4 Part 0e when SCENARIO moved to data.js
+// and netEconomics took the $10/h default as a literal).
 function sealHashStr(s: string): string {
   let x = 0;
   for (let i = 0; i < s.length; i++) x = (x * 31 + s.charCodeAt(i)) >>> 0;

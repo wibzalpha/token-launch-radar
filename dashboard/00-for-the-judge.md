@@ -17,8 +17,8 @@ Live: value ladder M1–M2 (leave-one-out + walk-forward), share refit, 178-row 
 
 ## Screenshots
 
-1-board (funnel, proof, ladders, filters). 2-detail (Veda, rank 2). 3-filtered (MARGINAL + Risk Curators: 25 rows).
+1-board (funnel, proof, ladders, chart, filters). 2-detail (Veda, rank 2). 3-filtered (MARGINAL + Risk Curators: 25 rows).
 
 ## Limits
 
-No fees, per-chain TVL, parentProtocol, audits, or TVL history past 7d. Fee/capital/time are assumptions. Implied value is this entry's own claim, not a forecast. bittensor-dtao, usdd disclose the token trades.
+No fees, per-chain TVL, parentProtocol, audits, or TVL history past 7d. Fee/capital/time are assumptions. Implied value is this entry's own claim, not a forecast.
