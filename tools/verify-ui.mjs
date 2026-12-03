@@ -86,6 +86,9 @@ check('detail USDD shows disclosure', detailText.includes('USDD token already tr
 check('detail USDD shows range bar, not an SVG chart', (await page.$$('#detail svg')).length === 0 && (await page.$$('#detail .bar')).length === 1);
 check('detail USDD shows farm plan table (8 steps + total, Assumed cost/time)', (await page.$$('#detail table.plan-table tbody tr')).length === 9 && detailText.includes('Assumed cost') && detailText.includes('Assumed time'));
 check('detail USDD shows tokened peers', detailText.includes('Comparable tokened peers'));
+check('detail USDD shows the two drop-share rows, no break-even label', detailText.includes('Drop share that covers fees') && detailText.includes('Drop share for net zero') && !detailText.includes('Break-even'));
+const costs = await page.$$eval('#detail table.plan-table tbody tr td:nth-child(3)', (tds) => tds.map((t) => t.textContent.trim()));
+check('zero-cost steps show $0, not an em dash (F6)', costs.some((c) => c === '$0') && !costs.includes('—'), costs.join(','));
 // Prev/next from the filtered list (RWA + complete): usdd is not in that list, so prev/next
 // fall back to the full board: previous is Gauntlet (#3), next is Upshift (#5).
 const nav = await page.$eval('#detail .nav', (e) => e.textContent);
@@ -106,6 +109,8 @@ check('back to board keeps the RWA+complete filter', (await rowCount()) === 12 &
 // match the funnel; switching tabs returns to the 178-row board.
 await page.click('#tab-trades');
 await page.waitForSelector('#trades-rows tr');
+const tabTradesOn = await page.$$eval('[role="tablist"] .chip', (cs) => cs.map((c) => c.classList.contains('on')));
+check('trades tab filled, board tab outlined (F3)', !tabTradesOn[0] && tabTradesOn[1], JSON.stringify(tabTradesOn));
 async function tradesCount() { return page.$$eval('#trades-rows tr', (rs) => rs.length); }
 check('token trades tab shows 416 rows', (await tradesCount()) === 416, (await tradesCount()) + ' rows');
 check('token trades counts match the funnel', (await page.textContent('#trades-count')).includes('416 of 416') && (await page.textContent('#trades-count')).includes('128 valid cap') && (await page.textContent('#trades-count')).includes('288 no usable cap') && (await page.textContent('#trades-count')).includes('758 screened') && (await page.textContent('#trades-count')).includes('178 ranked') && (await page.textContent('#trades-count')).includes('20 held out'));
@@ -122,9 +127,21 @@ await page.fill('#tq', '');
 await page.waitForTimeout(200);
 check('token trades search cleared = 416 rows', (await tradesCount()) === 416);
 await page.click('#tab-board');
+const tabBoardOn = await page.$$eval('[role="tablist"] .chip', (cs) => cs.map((c) => c.classList.contains('on')));
+check('board tab filled again, trades tab outlined (F3)', tabBoardOn[0] && !tabBoardOn[1], JSON.stringify(tabBoardOn));
 await page.click('#reset');
 await page.waitForTimeout(200);
 check('back to board tab restores 178 rows', (await rowCount()) === 178);
+
+// Verdict chip state (F3): clicking a chip fills only that chip.
+await page.click('#chips .chip[data-v="MARGINAL"]');
+await page.waitForTimeout(200);
+const chipOn = await page.$$eval('#chips .chip', (cs) => cs.map((c) => c.classList.contains('on')));
+check('clicking MARGINAL fills only the MARGINAL chip', chipOn.filter(Boolean).length === 1 && chipOn[2], JSON.stringify(chipOn));
+await page.click('#chips .chip[data-v=""]');
+await page.waitForTimeout(200);
+const chipOnAll = await page.$$eval('#chips .chip', (cs) => cs.map((c) => c.classList.contains('on')));
+check('clicking All fills only the All chip', chipOnAll.filter(Boolean).length === 1 && chipOnAll[0], JSON.stringify(chipOnAll));
 
 // Scenario controls (V2-C Part B): changing them recomputes verdicts live;
 // the state survives a direct load through the URL hash.
@@ -132,6 +149,7 @@ await page.selectOption('#sc-ticket', '2000');
 await page.selectOption('#sc-drop', '0.2');
 await page.waitForTimeout(200);
 check('scenario controls recompute chips to FARM 151 at ticket $2000 / drop 20%', (await page.textContent('#chips')).includes('FARM 151'), (await page.textContent('#chips')).replace(/\s+/g, ' ').trim());
+check('scenario line follows the scenario (FARM 151, $2000)', (await page.textContent('#scenario-line')).includes('FARM 151') && (await page.textContent('#scenario-line')).includes('$2000'), (await page.textContent('#scenario-line')).slice(0, 160));
 check('scenario recompute is fast (<1s)', (await page.evaluate(() => window.__scenarioMs)) < 1000, (await page.evaluate(() => window.__scenarioMs)) + ' ms');
 check('scenario state written to the hash', (await page.evaluate(() => location.hash)).includes('sc=2000~0.2~0.04~8'));
 await page.goto(URL + '#sc=2000~0.2~0.04~8');

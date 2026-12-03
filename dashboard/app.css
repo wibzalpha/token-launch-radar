@@ -24,9 +24,10 @@ button{cursor:pointer}
 .legend{font-size:13px;margin:0 0 8px}
 .controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 16px}.controls input,.controls select,.controls button{padding:8px;border:1px solid var(--bd);border-radius:8px;min-height:40px}.controls input,.controls select{background:var(--bg)}
 .controls input{flex:1 1 200px}
-.controls button{padding:8px 16px;border-color:var(--ac);background:var(--ac);color:var(--oa)}
+.controls>button{padding:8px 16px;border-color:var(--ac);background:var(--ac);color:var(--oa)}
 .sc{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 100%}
 #chips{flex:1 1 100%;margin:0;display:flex;flex-wrap:wrap;gap:8px}
+#scenario-line{flex:1 1 100%;margin:0}
 .chip{padding:4px 10px;border:1px solid var(--bd);border-radius:999px;background:var(--bg)}
 .chip.on{background:var(--ac);color:var(--oa);border-color:var(--ac)}
 #result-count{margin:0 0 0 auto}
@@ -43,10 +44,12 @@ td.num{text-align:right}
 .bar i,.bar b{position:absolute;background:var(--ac)}.bar i{top:0;height:6px;opacity:.45;border-radius:3px}
 .bar b{top:-3px;width:2px;height:12px}
 .detail h2{font-size:24px}
+.detail h3{margin-top:12px}
+.plan-table td{padding:6px 8px}
 .detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 24px}
 .plan-table td:nth-child(2){white-space:normal}
 @media (max-width:900px){.detail-grid{grid-template-columns:1fr}}
-dl{display:grid;grid-template-columns:minmax(120px,1fr) 2fr;gap:8px 16px;margin:0 0 8px}
+dl{display:grid;grid-template-columns:minmax(120px,1fr) 2fr;gap:6px 16px;margin:0 0 8px}
 dt{font-weight:700}
 dd{margin:0}
 .note{border:1px solid var(--ac);border-radius:8px;padding:8px;background:var(--so);margin:16px 0}

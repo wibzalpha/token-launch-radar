@@ -1,8 +1,5 @@
 // model.js: valuation + share. Same file for page and main.ts.
-// Implied value = value if launches x share of comparables. Value if:
-// ln(v) = a + b * ln(TVL/100M), OLS on the 128 tokens that trade; range =
-// central 50% of the leave-one-out residuals of the value-if, times the
-// share. Share: logistic on 442 protocols (years, ln TVL, 7-day growth).
+// Implied value = value if launches x share of comparables.
 (function () {
   'use strict';
   var DEFAULTS = {
@@ -198,11 +195,8 @@
   function heldOut(p, floor, watchlist) {
     return noToken(p) && prodExcl(p) === null && p.tvl_usd >= floor && !watchlist[p.slug];
   }
-  // Farm plan v3, in this file so page and main.ts share one plan per row.
-  // A plan is 8 steps: [action, fee cost, hands-on minutes, wait weeks].
-  // No cost/time figure in the action text (they live in the table's
-  // "Assumed cost" and "Assumed time" columns). A snapshot figure carries
-  // an " S" tag; a step's cost is the fee-tier midpoint x its transactions.
+  // Farm plan v3: 8 steps [action, fee cost, minutes, wait weeks].
+  // A snapshot figure carries an " S" tag; a step's cost is the fee-tier midpoint x its transactions.
   var PLAYBOOKS = {
     lend: ['lending', 30,
       [[2, 0, 'Deposit {first} accepted collateral; confirm it shows.'],
@@ -336,10 +330,8 @@
     return { steps: steps, plan: plan, effort: minsTotal + ' min hands-on',
       meta: [sc.chain, ft.tier, ft.lo, ft.hi, cap.range, weeks, exitTvl, feeTotal, minsTotal] };
   }
-  // Scenario defaults (assumptions) and options. Verdict rule, set before
-  // seeing results: FARM if net/hour >= $10/h (value of time), MARGINAL
-  // if net > $0, SKIP if net <= $0. The drop is a what-if: it applies
-  // only if a token launches; the radar does not predict whether or when.
+  // Verdict rule, set before seeing results: FARM if net/hour >= $10/h,
+  // MARGINAL if net > $0, SKIP if net <= $0.
   var SCENARIO = { ticket: 500, drop: 0.10, tbill: 0.04, weeks: 8, valueOfTime: 10,
     tickets: [200, 500, 2000], drops: [0.05, 0.10, 0.20], tbills: [0.02, 0.04, 0.06], horizons: [4, 8, 12] };
   function netEconomics(row, sc) {
@@ -354,9 +346,12 @@
     var netPerHour = hours > 0 ? net / hours : net;
     var vot = sc.valueOfTime === undefined ? SCENARIO.valueOfTime : sc.valueOfTime;
     var verdict = netPerHour >= vot ? 'FARM' : net > 0 ? 'MARGINAL' : 'SKIP';
+    // Two drop shares, in plain words: one whose drop covers the fees
+    // alone, one whose drop covers the fees plus the T-bill forgone.
     var breakeven = fees * (tvl + ticket) / (valueIf * ticket);
+    var breakevenNet = (fees + forgone) * (tvl + ticket) / (valueIf * ticket);
     return { drop: drop, fees: fees, forgone: forgone, net: net, hours: hours,
-      netPerHour: netPerHour, verdict: verdict, breakeven: breakeven };
+      netPerHour: netPerHour, verdict: verdict, breakeven: breakeven, breakevenNet: breakevenNet };
   }
   function buildBoard(snapshot, overrides) {
     var params = {};
@@ -422,9 +417,7 @@
       if (watchlist[q.slug]) flags.push('watchlist');
       var chains = (q.chains || []).slice().sort();
       var share = Math.round(shareOf(shareFit, { tvl: q.tvl_usd, ageDays: (ageKnown && q.listed_at !== params.cohortDate) ? ageDays : null, chg: chg, nchains: chains.length, category: q.category }) * 10000) / 10000;
-      // Implied value = value if a token launches x share of comparables
-      // that record a token (the cohort average, D18). The range is the
-      // value-if range times the same share (D19).
+      // Implied value = value if launches x share (D18); range = value-if range x share (D19).
       var implied = Math.max(1, Math.round(valueIf * share));
       var low = Math.max(1, Math.round(vLow * share));
       var high = Math.max(implied, Math.round(vHigh * share));
@@ -502,5 +495,5 @@
       stats: { board: rows.length, topImplied: scored.length ? scored[0].implied : 0, fallbackAge: Math.round(fbAge) }
     };
   }
-  globalThis.RadarModel = { PARAMS: DEFAULTS, buildBoard, fmtUsd, prodExcl, noToken, heldOut, HELD_OUT_REASON, tokTable, fitSizeCurve, predictSize, looStats, wfCov, quantile, median, fitShare, shareOf, farmSteps, familyOf, startChain, feeTierOf, capitalTier, SCENARIO, netEconomics };
+  globalThis.RadarModel = { PARAMS: DEFAULTS, buildBoard, fmtUsd, fmtPlanUsd, prodExcl, noToken, heldOut, HELD_OUT_REASON, tokTable, fitSizeCurve, predictSize, looStats, wfCov, quantile, median, fitShare, shareOf, farmSteps, familyOf, startChain, feeTierOf, capitalTier, SCENARIO, netEconomics };
 })();

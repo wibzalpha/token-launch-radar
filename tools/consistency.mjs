@@ -27,6 +27,7 @@ for (const r of R.rows) bySlug[r[0]] = r;
 const boardBySlug = {};
 for (const r of B.rows) boardBySlug[r.slug] = r;
 function fmt(n) { if (n >= 1e9) return '$' + (n / 1e9).toFixed(1).replace(/\.0$/, '') + 'B'; if (n >= 1e6) return '$' + Math.round(n / 1e6) + 'M'; return '$' + Math.round(n / 1e3) + 'K'; }
+function fmtPlan(n) { if (n >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B'; if (n >= 1e6) return '$' + (n / 1e6).toFixed(1) + 'M'; return fmt(n); }
 const fails = [];
 function check(name, ok, extra) {
   console.log((ok ? 'PASS  ' : 'FAIL  ') + name + (extra !== undefined ? ' — ' + extra : ''));
@@ -70,6 +71,33 @@ for (let i = 0; i < R.rows.length; i++) {
 check('board verdict + net/hour match Node netEconomics at defaults (178 rows)', verdBad === 0, verdBad + ' bad' + (verdDetail ? ' e.g. ' + verdDetail : ''));
 const chips = await page.textContent('#chips');
 check('verdict chips match Node counts at defaults', chips.includes('FARM ' + vc.FARM) && chips.includes('MARGINAL ' + vc.MARGINAL) && chips.includes('SKIP ' + vc.SKIP), 'FARM ' + vc.FARM + ' MARGINAL ' + vc.MARGINAL + ' SKIP ' + vc.SKIP);
+// --- F2 (V2-D): the scenario line under the chips, computed live.
+const scLine = await page.textContent('#scenario-line');
+check('scenario line states the what-if, the FARM count and the launch-only limit',
+  scLine.includes('$500') && scLine.includes('10%') && scLine.includes('4%') && scLine.includes('8 weeks') &&
+  scLine.includes('FARM 0') && scLine.includes('$10/hour') && scLine.includes('only if a token launches') &&
+  scLine.includes('does not predict whether or when') && scLine.includes('counts move'), scLine.slice(0, 200));
+await page.goto(URL + '#sc=2000~0.2~0.04~8');
+await page.waitForSelector('#rows tr');
+const scLine2 = await page.textContent('#scenario-line');
+check('scenario line follows a changed scenario (FARM 151)', scLine2.includes('$2000') && scLine2.includes('20%') && scLine2.includes('FARM 151'), scLine2.slice(0, 200));
+await page.goto(URL);
+await page.waitForSelector('#rows tr');
+// --- F3 (V2-D): exactly one verdict chip filled, tabs show the active pane.
+await page.goto(URL + '#filter=~~~~~MARGINAL');
+await page.waitForSelector('#rows tr');
+const chipStates = await page.$$eval('#chips .chip', (cs) => cs.map((c) => [c.textContent.trim(), c.classList.contains('on')]));
+const onChips = chipStates.filter((s) => s[1]);
+check('exactly one verdict chip is filled, and it is MARGINAL', onChips.length === 1 && onChips[0][0].startsWith('MARGINAL'), JSON.stringify(chipStates));
+const tabOn = await page.$$eval('[role="tablist"] .chip', (cs) => cs.map((c) => [c.textContent.trim(), c.classList.contains('on')]));
+check('Board tab is filled on the board, Token trades is not', tabOn[0][1] && !tabOn[1][1], JSON.stringify(tabOn));
+await page.click('#tab-trades');
+await page.waitForSelector('#trades-rows tr');
+const tabOn2 = await page.$$eval('[role="tablist"] .chip', (cs) => cs.map((c) => c.classList.contains('on')));
+check('Token trades tab is filled on the trades pane', !tabOn2[0] && tabOn2[1], JSON.stringify(tabOn2));
+await page.click('#tab-board');
+await page.goto(URL);
+await page.waitForSelector('#rows tr');
 // --- Proof section (C3): live refit, recompute, rank order, watchlist, ledger.
 const proofText = await page.$eval('#proof-line', (e) => e.textContent);
 check('proof: board values match 178/178', proofText.includes('178/178'));
@@ -141,13 +169,37 @@ const d = bySlug['veda'];
 const vedaRank = R.rows.indexOf(d) + 1;
 const dt = await page.$eval('#detail', (e) => e.textContent);
 check('2-detail rank + name', dt.includes('#' + vedaRank + ' Veda'), 'rank ' + vedaRank);
-check('2-detail TVL', dt.includes(fmt(d[3])), fmt(d[3]));
+check('2-detail TVL', dt.includes(fmtPlan(d[3])), fmtPlan(d[3]));
 check('2-detail value-if, implied + range', dt.includes(fmt(d[18])) && dt.includes(fmt(d[6])) && dt.includes(fmt(d[7])) && dt.includes(fmt(d[8])));
 check('2-detail size curve (slope + intercept + ratio)', dt.includes(R.fit.b.toFixed(2)) && dt.includes(R.fit.a.toFixed(2)) && dt.includes(String(d[11])));
 check('2-detail share with coefficients and held-out result', dt.includes('Share of comparables') && dt.includes('Brier fell in both tests') && dt.includes('intercept') && dt.includes('growth'));
 check('2-detail share uncertainty from the bootstrap', dt.includes('Share uncertainty') && dt.includes('±') && dt.includes('100 seeded bootstrap refits'));
 check('2-detail implied = value x share, cohort average', dt.includes('Implied value') && dt.includes(fmt(d[18]) + ' × ' + Math.round(d[17] * 100) + '%') && dt.includes('Cohort average'));
 check('2-detail range wording (D19: coverage value-if only)', dt.includes('Coverage: value-if only') && dt.includes('none for the product range'));
+// --- F1 (V2-D): two drop-share rows with plain labels, no "break-even".
+const neV = M.netEconomics(d, SC);
+const feesPct = (neV.breakeven * 100).toFixed(1) + '%';
+const netPct = (neV.breakevenNet * 100).toFixed(1) + '%';
+check('2-detail shows the two drop-share rows, no break-even label', dt.includes('Drop share that covers fees') && dt.includes('Drop share for net zero') && !/break-even/i.test(dt));
+check('2-detail drop-share rows match Node netEconomics (Veda)', dt.includes('Drop share that covers fees' + feesPct) && dt.includes('Drop share for net zero' + netPct), 'fees ' + feesPct + ' net-zero ' + netPct);
+// Net-zero identity for every row (Node): at the net-zero share the net is
+// zero within a cent; at the fees share the drop equals the fees.
+let beBad = 0, beDetail = '';
+for (const a of R.rows) {
+  const ne = M.netEconomics(a, SC);
+  const dropAtNet = a[18] * ne.breakevenNet * SC.ticket / (a[3] + SC.ticket);
+  const dropAtFees = a[18] * ne.breakeven * SC.ticket / (a[3] + SC.ticket);
+  if (Math.abs(dropAtNet - ne.fees - ne.forgone) > 0.01 || Math.abs(dropAtFees - ne.fees) > 0.01) { beBad++; if (!beDetail) beDetail = a[0] + ' net@netzero=' + (dropAtNet - ne.fees - ne.forgone).toFixed(4) + ' drop@fees=' + dropAtFees.toFixed(4) + ' fees=' + ne.fees; }
+}
+check('net-zero share zeroes the net, fees share covers the fees (178 rows)', beBad === 0, beBad + ' bad' + (beDetail ? ' e.g. ' + beDetail : ''));
+const dashSrcAll = ['index.html', 'app.js', 'app.css', 'model.js', '00-for-the-judge.md'].map((f) => readFileSync(OUT + '/dashboard/' + f, 'utf8')).join('\n');
+const dataJsText = readFileSync(OUT + '/data.js', 'utf8');
+check('no "break-even" label anywhere in the dashboard source or data.js (F1)', !/break-even/i.test(dashSrcAll) && !/break-even/i.test(dataJsText));
+// --- F5 (V2-D): one TVL rounding, one S-tag convention, in the breakdown.
+check('2-detail TVL rounding matches the plan', dt.includes(fmtPlan(d[3]) + ' S'));
+check('2-detail breakdown tags the snapshot figures (7-day change, age)', dt.includes((d[4] >= 0 ? '+' : '') + d[4].toFixed(1) + '% S') && dt.includes(d[5] + 'd S'));
+// --- F7 (V2-D): the range bar lives in the Range row, nowhere else.
+check('2-detail range bar sits in the Range row, exactly one bar', (await page.$$('#detail dl .bar')).length === 1 && (await page.$$('#detail .bar')).length === 1);
 check('2-detail shows nothing only to disclaim it', !dt.includes('shown, not used') && !dt.includes('does NOT multiply'));
 check('2-detail data check complete, no confidence word', dt.includes('Data check') && dt.includes('complete') && !dt.includes('confidence: high'));
 check('2-detail farm plan first step matches data.js', dt.includes(d[13][0].slice(0, 60)));
@@ -185,6 +237,8 @@ check('judge note: three numbers, implied = value x share', judge.includes('Impl
 check('judge note: live vs recorded with dagger and audit scripts', judge.includes('marked †') && judge.includes('tools/v2-audit.mjs') && judge.includes('tools/v2b-share.mjs'));
 check('judge note: funnel numbers', [c.protocols, c.tokSet, c.protocols - c.tokSet, excludedTotal, c.heldOut, c.board].every((n) => judge.includes(String(n))) && judge.includes('Watchlist 40/40'));
 const rwaCompleteCount = R.rows.filter((a) => a[2] === 'RWA' && a[9] === 'complete').length;
+check('judge note: cohort average counts no-token protocols as zero (F4)', judge.includes('counting protocols that record no token as zero'));
+check('judge note: no coverage measured for the product range (F4)', judge.includes('no coverage was measured for the product range itself'));
 check('judge note: filtered row count', judge.includes('MARGINAL + Risk Curators: ' + margRiskCount + ' rows'), margRiskCount + ' rows (RWA + complete: ' + rwaCompleteCount + ')');
 // Detail-row rule (V2-B1): highest top-15 row, data check complete, no disclosure, no extreme move.
 const disclosures = ['bittensor-dtao', 'usdd'];

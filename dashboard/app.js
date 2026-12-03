@@ -205,7 +205,7 @@
     return false;
   }
   function money(v) { var s = v < 0 ? '-' : ''; var x = Math.abs(v); return s + (x >= 1000 ? fmt(x) : '$' + x.toFixed(2)); }
-  function costFmt(c) { return c === 0 ? '—' : '$' + c.toFixed(2); }
+  function costFmt(c) { return c === 0 ? '$0' : '$' + c.toFixed(2); }
   function timeFmt(m, w) { return m > 0 && w > 0 ? m + ' min + ' + w + ' wk' : m > 0 ? m + ' min' : w > 0 ? w + ' wk' : '—'; }
   function renderDetail() {
     var el = $('detail');
@@ -233,16 +233,16 @@
     el.innerHTML = '<h2>#' + rank + ' ' + esc(a[1]) + '</h2>' +
       '<p class="muted">' + esc(a[2]) + ' · ' + a[15] + ' chain' + (a[15] > 1 ? 's' : '') + ': ' + esc(a[16].join(', ')) + '</p>' +
       '<div class="detail-grid"><div>' +
-      '<h3>Valuation breakdown</h3>' + bar(a) +
-      '<dl>' + [['TVL', fmt(a[3]) + ' — snapshot figure'],
+      '<h3>Valuation breakdown</h3>' +
+      '<dl>' + [['TVL', M.fmtPlanUsd(a[3]) + ' S'],
       ['Size curve', 'ln(value if launches) = ' + R.fit.a.toFixed(2) + ' + ' + R.fit.b.toFixed(2) + ' × ln(TVL/$100M), OLS on ' + R.fit.n + ' tokens; slope < 1'],
       ['Value if a token launches', fmt(a[18]) + ' — ratio ' + a[11] + ' of TVL'],
       ['Share of comparables', sharePct(a) + ' — logistic on ' + R.shareTokens.length + '; intercept ' + sf.beta[0].toFixed(2) + ', years ' + sf.beta[1].toFixed(2) + ', ln TVL ' + sf.beta[2].toFixed(2) + ', growth ' + sf.beta[3].toFixed(2) + '. Brier fell in both tests.'],
       ['Share uncertainty', '±' + pm + 'pp (middle 50% of 100 seeded bootstrap refits: ' + Math.round(a[21] * 100) + '%–' + Math.round(a[22] * 100) + '%)'],
       ['Implied value', fmt(a[6]) + ' = ' + fmt(a[18]) + ' × ' + sharePct(a)],
-      ['Range', fmt(a[7]) + '–' + fmt(a[8]) + ' — value-if range × share. Coverage: value-if only, 50% stated / ' + wf50 + '% WF; none for the product range.'],
-      ['7-day change', pct(a[4])],
-      ['Age', a[5] === null ? 'unknown' : a[5] + 'd'],
+      ['Range', bar(a) + fmt(a[7]) + '–' + fmt(a[8]) + ' — value-if range × share. Coverage: value-if only, 50% stated / ' + wf50 + '% WF; none for the product range.'],
+      ['7-day change', a[4] === null ? '—' : pct(a[4]) + ' S'],
+      ['Age', a[5] === null ? 'unknown' : a[5] + 'd S'],
       ['Data check', a[9] + ' — the range carries the uncertainty']].map(function (kv) {
         return '<dt>' + kv[0] + '</dt><dd>' + kv[1] + '</dd>';
       }).join('') + '</dl>' +
@@ -258,7 +258,7 @@
       '</tbody></table></div>' +
       '<p class="muted">S = a figure from the snapshot. Costs are fees only (capital is not a cost). This plan is a scenario that applies only if a token launches; the board does not predict whether or when a token is issued.</p>' +
       '<h3>Net economics — what-if ($' + sc.ticket + ' ticket, ' + Math.round(sc.drop * 100) + '% drop, ' + Math.round(sc.tbill * 100) + '% T-bill, ' + sc.weeks + ' weeks)</h3>' +
-      '<dl>' + [['Drop if a token launches', money(ne.drop)], ['Fees', money(ne.fees)], ['T-bill forgone', money(ne.forgone)], ['Net', money(ne.net)], ['Hands-on', ne.hours.toFixed(1) + ' h'], ['Net per hour', money(ne.netPerHour) + '/h'], ['Verdict', ne.verdict + ' — share of comparables ' + sharePct(a) + ' (FARM if net/hour ≥ $10, MARGINAL if net > $0, SKIP if not)'], ['Break-even drop share', (ne.breakeven * 100).toFixed(1) + '%']].map(function (kv) {
+      '<dl>' + [['Drop if a token launches', money(ne.drop)], ['Fees', money(ne.fees)], ['T-bill forgone', money(ne.forgone)], ['Net', money(ne.net)], ['Hands-on', ne.hours.toFixed(1) + ' h'], ['Net per hour', money(ne.netPerHour) + '/h'], ['Verdict', ne.verdict + ' — share of comparables ' + sharePct(a) + ' (FARM if net/hour ≥ $10, MARGINAL if net > $0, SKIP if not)'], ['Drop share that covers fees', (ne.breakeven * 100).toFixed(1) + '%'], ['Drop share for net zero', (ne.breakevenNet * 100).toFixed(1) + '%']].map(function (kv) {
         return '<dt>' + kv[0] + '</dt><dd>' + kv[1] + '</dd>';
       }).join('') + '</dl>' +
       '</div></div>' +
@@ -269,6 +269,7 @@
     el.scrollIntoView();
   }
   function render() {
+    renderChips();
     $('detail').hidden = true;
     renderBoard();
     if (state.detail) renderDetail();
@@ -309,6 +310,8 @@
     }
     window.__scenarioMs = performance.now() - t0;
     renderChips();
+    var sc = state.sc;
+    $('scenario-line').textContent = 'What-if: $' + sc.ticket + ' ticket, ' + Math.round(sc.drop * 100) + '% drop, ' + Math.round(sc.tbill * 100) + '% T-bill, ' + sc.weeks + ' weeks. FARM ' + vCounts.FARM + ' means ' + vCounts.FARM + ' rows clear $' + sc.valueOfTime + '/hour at this scenario. Change the scenario and the counts move. A verdict applies only if a token launches; the radar does not predict whether or when one is issued.';
   }
   var debounce = null;
   $('q').addEventListener('input', function () {
