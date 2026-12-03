@@ -68,10 +68,34 @@ const DISCLOSURES = {
   "bittensor-dtao": "Bittensor’s TAO already trades, but this row records no token in the snapshot, so it is scored like every other row; the implied value is hypothetical for the row as recorded.",
   "usdd": "The USDD token already trades, but this row records no token in the snapshot, so it is scored like every other row; the implied value is hypothetical for the row as recorded."
 };
+// Share ladder: audit values (tools/v2b-share.mjs). Only this table's
+// Brier/sign numbers are carried from the audit; each row's share is live.
+// Moved from dashboard/model.js in V3 F1: it is recorded data, not code
+// that produces a displayed number; the display code stays in dashboard/.
+const SHARE_LADDER = { rows: [
+  { stage: 0, cvBrier: 0.2493, wfBrier: 0.3523, sign: null, verdict: 'base' },
+  { stage: 1, cvBrier: 0.2160, wfBrier: 0.2338, sign: 100, verdict: 'kept' },
+  { stage: 2, cvBrier: 0.2123, wfBrier: 0.2255, sign: 100, verdict: 'kept' },
+  { stage: 3, cvBrier: 0.2093, wfBrier: 0.2236, sign: 100, verdict: 'kept' },
+  { stage: 4, cvBrier: 0.1993, wfBrier: 0.2274, sign: 100, verdict: 'dropped' },
+  { stage: 5, cvBrier: 0.2003, wfBrier: 0.2267, sign: 68, verdict: 'not reached' } ],
+  winner: 3, wfN: 192, wfTrain: 191 };
 
-const { rows, radar, stats } = RadarModel.buildBoard(snapshot, { stepsFn: RadarModel.farmSteps, bootFn: shareBoot });
+const { rows, radar, stats } = RadarModel.buildBoard(snapshot, { stepsFn: RadarModel.farmSteps, bootFn: shareBoot, shareLadder: SHARE_LADDER });
 radar.method = METHOD;
 radar.disclosures = DISCLOSURES;
+// F2 seal (V3): fingerprint of the model functions the page executes live.
+// The page recomputes the same hash from Function.prototype.toString and
+// compares it with this recorded value; identical means the same code
+// produced board.json. (main.ts is not a dashboard file, so this costs no
+// dossier bytes.) Verified deterministic: Node and browser agree (39caf1c3).
+function sealHashStr(s: string): string {
+  let x = 0;
+  for (let i = 0; i < s.length; i++) x = (x * 31 + s.charCodeAt(i)) >>> 0;
+  return x.toString(16);
+}
+const SEAL_FNS = ['fitSizeCurve', 'predictSize', 'looStats', 'wfCov', 'fitShare', 'shareOf', 'predM1', 'wfMed', 'netEconomics'];
+radar.seal = sealHashStr(SEAL_FNS.map((n) => String((RadarModel as Record<string, unknown>)[n])).join(''));
 
 // Internal validation mirroring the gate, before anything is written.
 function fail(msg) {

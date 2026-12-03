@@ -19,8 +19,8 @@
 <p id="coverage"></p>
 </section>
 <section id="evidence" class="card" aria-labelledby="evidence-h">
-<h2 id="evidence-h">Evidence — live refit of the size curve, share and coverage; ladders recorded †</h2>
-<p class="muted">† Recorded from the audit (tools/v2-audit.mjs bc5563ec, tools/v2b-share.mjs cbae76ad): value ladder M0–M6 and share ladder S0–S5, CV and walk-forward. Live: size-curve refit, share refit, 178-row recompute, coverage.</p>
+<h2 id="evidence-h">Evidence — live refit: value ladder M1–M2, share, coverage; M0, M3–M6, share ladder recorded †</h2>
+<p class="muted">Live: value ladder M1–M2 (leave-one-out + walk-forward), share refit, 178-row recompute, coverage. † Recorded: M0, M3–M6 (tools/v2-audit.mjs bc5563ec; M3–M6 code does not fit the dossier); share ladder S0–S5 (tools/v2b-share.mjs cbae76ad).</p>
 <p id="proof-line"></p>
 <div class="evgrid">
 <div>
@@ -60,6 +60,7 @@
 <div class="sc" aria-label="Scenario (what-if)"><select id="sc-ticket" aria-label="Ticket"></select><select id="sc-drop" aria-label="Drop share"></select><select id="sc-tbill" aria-label="T-bill rate"></select><select id="sc-weeks" aria-label="Horizon"></select></div>
 <p id="chips" role="group" aria-label="Verdict"></p>
 <p id="scenario-line" class="muted"></p>
+<p id="best"></p>
 </section>
 <section id="detail" class="card detail" hidden aria-live="polite"></section>
 <p role="tablist" aria-label="Tables"><button type="button" class="chip on" id="tab-board">Board</button> <button type="button" class="chip" id="tab-trades">Token trades</button></p>

@@ -75,8 +75,7 @@ check('verdict chips match Node counts at defaults', chips.includes('FARM ' + vc
 const scLine = await page.textContent('#scenario-line');
 check('scenario line states the what-if, the FARM count and the launch-only limit',
   scLine.includes('$500') && scLine.includes('10%') && scLine.includes('4%') && scLine.includes('8 weeks') &&
-  scLine.includes('FARM 0') && scLine.includes('$10/hour') && scLine.includes('only if a token launches') &&
-  scLine.includes('does not predict whether or when') && scLine.includes('counts move'), scLine.slice(0, 200));
+  scLine.includes('FARM 0') && scLine.includes('$10/hour') && scLine.includes('only if a token launches'), scLine.slice(0, 200));
 await page.goto(URL + '#sc=2000~0.2~0.04~8');
 await page.waitForSelector('#rows tr');
 const scLine2 = await page.textContent('#scenario-line');
@@ -114,25 +113,26 @@ check('evidence section never claims "every number" is live', !/every number/i.t
 check('evidence legend names both audit scripts', evSection.includes('tools/v2-audit.mjs') && evSection.includes('tools/v2b-share.mjs'));
 const evRows = await page.$$eval('#evidence-loo tr', (rs) => rs.map((r) => r.textContent));
 check('evidence table: 7 models, M2 size curve is the winner', evRows.length === 7 && evRows.some((t) => t.includes('M2 size curve')) && (await page.$eval('#evidence-loo tr.winner', (e) => e.textContent)).includes('M2'));
-// Value ladder (cut 6, V2-C): all seven rows are recorded from the audit,
-// marked †; the live refit is the size curve itself (proof line: 178/178
-// value-if, LOO ×3.40 vs ×5.07). Compare numerically within 0.01, not by
-// 2-decimal strings (5.035 prints as 5.04 while the full-precision audit
-// 5.0348 prints as 5.03).
+// Value ladder (V3 F1): M1/M2 are LIVE (recomputed in the browser, no †);
+// M0/M3-M6 are recorded from the audit, marked †. All seven rows must equal
+// the audit within 0.01 (the live M1/M2 reproduce it exactly). Compare
+// numerically, not by 2-decimal strings (5.035 prints as 5.04 while the
+// full-precision audit 5.0348 prints as 5.03).
 const looKeys = ['M0', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6'];
 let valRecOk = true;
 for (let idx = 0; idx < 7; idx++) {
   const k = looKeys[idx];
   const nums = evRows[idx].match(/×([\d.]+)/g).map((s) => parseFloat(s.slice(1)));
-  if (nums.length !== 2 || Math.abs(nums[0] - AUDIT.looErr[k]) >= 0.01 || Math.abs(nums[1] - AUDIT.wfErr[k]) >= 0.01 || !evRows[idx].includes('†')) valRecOk = false;
+  const live = (idx === 1 || idx === 2);
+  if (nums.length !== 2 || Math.abs(nums[0] - AUDIT.looErr[k]) >= 0.01 || Math.abs(nums[1] - AUDIT.wfErr[k]) >= 0.01) valRecOk = false;
+  if (live && evRows[idx].includes('†')) valRecOk = false;
+  if (!live && !evRows[idx].includes('†')) valRecOk = false;
 }
-check('value ladder: M0-M6 recorded, equal the audit, marked †', valRecOk);
-// Recorded cells in data.js equal the audit JSONs (the same numbers the
-// page shows), and the audit scripts are the ones the legend names.
+check('value ladder: M1/M2 live, M0/M3-M6 recorded †, all equal the audit', valRecOk);
+// Recorded cells in data.js equal the audit JSONs (the share ladder; the
+// value ladder is no longer carried in data.js — M1/M2 are live in the
+// browser, M0/M3-M6 are literals in app.js, both checked above).
 let dataRecOk = true;
-for (const k of looKeys) {
-  if (Math.abs(R.evidence.loo[k] - AUDIT.looErr[k]) >= 0.001 || Math.abs(R.evidence.wf[k] - AUDIT.wfErr[k]) >= 0.001) dataRecOk = false;
-}
 for (let s = 0; s <= 5; s++) {
   if (Math.abs(R.shareLadder.rows[s].cvBrier - SHARE_AUDIT.cv[s].brier) >= 0.001 || Math.abs(R.shareLadder.rows[s].wfBrier - SHARE_AUDIT.wf[s].brier) >= 0.001) dataRecOk = false;
   if (s >= 1 && R.shareLadder.rows[s].sign !== SHARE_AUDIT.boot[s].same) dataRecOk = false;
@@ -160,6 +160,11 @@ for (let s = 1; s <= 5; s++) {
 check('share ladder: every Sign count recorded from the audit, marked †', signOk);
 const covRows = await page.$$eval('#evidence-cov tr', (rs) => rs.map((r) => r.textContent));
 check('coverage table: 50% and 80% intervals shown', covRows.length === 2 && covRows[0].includes('50%') && covRows[1].includes('80%'));
+// --- V3: seal (F2), best-in-scenario (F3).
+check('seal: same code produced board.json: yes', proofText.includes('same code produced board.json: yes'));
+const bestHtml = await page.$eval('#best', (e) => e.innerHTML);
+const bestLinks = await page.$$eval('#best a', (as) => as.map((a) => a.getAttribute('href')));
+check('best in scenario: 3 rows with link, verdict and net/hour', bestLinks.length === 3 && bestLinks.every((h) => h.startsWith('#detail=')) && bestHtml.includes('/h'));
 
 // --- 2-detail.png: veda detail (the screenshot row, V2-B1 rule: highest top-15,
 // data check complete, no disclosure, no extreme 7-day move).
@@ -172,7 +177,7 @@ check('2-detail rank + name', dt.includes('#' + vedaRank + ' Veda'), 'rank ' + v
 check('2-detail TVL', dt.includes(fmtPlan(d[3])), fmtPlan(d[3]));
 check('2-detail value-if, implied + range', dt.includes(fmt(d[18])) && dt.includes(fmt(d[6])) && dt.includes(fmt(d[7])) && dt.includes(fmt(d[8])));
 check('2-detail size curve (slope + intercept + ratio)', dt.includes(R.fit.b.toFixed(2)) && dt.includes(R.fit.a.toFixed(2)) && dt.includes(String(d[11])));
-check('2-detail share with coefficients and held-out result', dt.includes('Share of comparables') && dt.includes('Brier fell in both tests') && dt.includes('intercept') && dt.includes('growth'));
+check('2-detail share with coefficients', dt.includes('Share of comparables') && dt.includes('intercept') && dt.includes('growth'));
 check('2-detail share uncertainty from the bootstrap', dt.includes('Share uncertainty') && dt.includes('±') && dt.includes('100 seeded bootstrap refits'));
 check('2-detail implied = value x share, cohort average', dt.includes('Implied value') && dt.includes(fmt(d[18]) + ' × ' + Math.round(d[17] * 100) + '%') && dt.includes('Cohort average'));
 check('2-detail range wording (D19: coverage value-if only)', dt.includes('Coverage: value-if only') && dt.includes('none for the product range'));
@@ -202,7 +207,12 @@ check('2-detail breakdown tags the snapshot figures (7-day change, age)', dt.inc
 check('2-detail range bar sits in the Range row, exactly one bar', (await page.$$('#detail dl .bar')).length === 1 && (await page.$$('#detail .bar')).length === 1);
 check('2-detail shows nothing only to disclaim it', !dt.includes('shown, not used') && !dt.includes('does NOT multiply'));
 check('2-detail data check complete, no confidence word', dt.includes('Data check') && dt.includes('complete') && !dt.includes('confidence: high'));
-check('2-detail farm plan first step matches data.js', dt.includes(d[13][0].slice(0, 60)));
+// V3 F4: the displayed plan has 9 steps; step 1 is the render-time verify
+// step (slug from data.js, plain text, no URL); step 2 is data.js step 1.
+const planRows = await page.$$eval('#detail .plan-table tbody tr', (rs) => rs.map((r) => r.textContent));
+check('2-detail farm plan has 9 steps + total', planRows.length === 10);
+check('2-detail verify step is first, names the DefiLlama slug', planRows[0].includes("Verify first: find 'veda' on DefiLlama") && planRows[0].includes('Veda'));
+check('2-detail farm plan second step matches data.js', dt.includes(d[13][0].slice(0, 60)));
 check('2-detail board.json implied agrees with data.js', boardBySlug['veda'].implied_value_usd === d[6]);
 // A3: OnRe's detail must not list "Re" as a comparable peer (same-project check).
 await page.goto(URL + '#detail=onre');

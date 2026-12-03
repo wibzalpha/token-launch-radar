@@ -1,5 +1,4 @@
-// model.js: valuation + share. Same file for page and main.ts.
-// Implied value = value if launches x share of comparables.
+// model.js: valuation + share (page and main.ts). Implied = value-if x share.
 (function () {
   'use strict';
   var DEFAULTS = {
@@ -76,7 +75,9 @@
       var listed = parseDay(tok.row.listed_at);
       out.push({ name: tok.row.name, slug: tok.row.slug, category: tok.row.category,
         mcap: median(tok.mcaps), tvl: tok.maxTvl,
-        ageDays: listed !== null && asOf !== null ? asOf - listed : null });
+        ageDays: listed !== null && asOf !== null ? asOf - listed : null,
+        chg: (typeof tok.row.change_7d === 'number' ? tok.row.change_7d : null),
+        nchains: (tok.row.chains || []).length });
     }
     return out;
   }
@@ -116,22 +117,31 @@
     }
     return { residuals: res, m2: median(e2), m1: median(e1) };
   }
-  // Walk-forward coverage: fit earlier half, test later half.
+  // Walk-forward coverage + median error (M2), via wfRes.
   function wfCov(tokens, q25, q75, q10, q90) {
-    var dated = tokens.filter(function (t) { return t.ageDays !== null; })
-      .sort(function (a, b) { return b.ageDays - a.ageDays || (a.slug < b.slug ? -1 : 1); });
-    var half = Math.floor(dated.length / 2);
-    var train = dated.slice(0, half), test = dated.slice(half);
-    var fit = fitSizeCurve(train);
+    var w = wfRes(tokens, function (tr, t) { return predictSize(fitSizeCurve(tr), t.tvl); });
     var c50 = 0, c80 = 0;
-    for (var i = 0; i < test.length; i++) {
-      var pred = predictSize(fit, test[i].tvl);
-      var r = Math.log(test[i].mcap / pred);
+    for (var i = 0; i < w.res.length; i++) {
+      var r = w.res[i];
       if (r >= q25 && r <= q75) c50++;
       if (r >= q10 && r <= q90) c80++;
     }
-    return { n: test.length, cov50: c50 / test.length, cov80: c80 / test.length };
+    return { n: w.n, cov50: c50 / w.n, cov80: c80 / w.n, med: median(w.res.map(function (r) { return Math.exp(Math.abs(r)); })) };
   }
+  // Live value ladder, M1-M2 only (as in tools/v2-audit.mjs). M0/M3-M6
+  // stay recorded: their OLS + pooling code does not fit the dossier.
+  // M1: flat global median ratio, winsorized [0.001, 5].
+  function predM1(train, t) { return t.tvl * median(train.map(function (u) { return Math.max(0.001, Math.min(5, u.mcap / u.tvl)); })); }
+  // Walk-forward test residuals for a predictor (fit once on earlier half).
+  function wfRes(tokens, predFn) {
+    var dated = tokens.filter(function (t) { return t.ageDays !== null; })
+      .sort(function (a, b) { return b.ageDays - a.ageDays || (a.slug < b.slug ? -1 : 1); });
+    var half = Math.floor(dated.length / 2);
+    var train = dated.slice(0, half), test = dated.slice(half), out = [];
+    for (var i = 0; i < test.length; i++) out.push(Math.log(test[i].mcap / predFn(train, test[i])));
+    return { res: out, n: test.length, train: train.length };
+  }
+  function wfMed(tokens, predFn) { var w = wfRes(tokens, predFn); return median(w.res.map(function (r) { return Math.exp(Math.abs(r)); })); }
   // Share model: logistic P(records a token) on the protocols the product
   // screen leaves in (IRLS, ridge 1.0, 25 fixed iterations).
   function sigmoid(z) { return z >= 0 ? 1 / (1 + Math.exp(-z)) : Math.exp(z) / (1 + Math.exp(z)); }
@@ -176,27 +186,11 @@
     for (var a = 0; a < x.length; a++) z += x[a] * fit.beta[a];
     return sigmoid(z);
   }
-  // Share ladder: audit values (tools/v2b-share.mjs). Only this table's
-  // Brier/sign numbers are carried from the audit; each row's share is live.
-  var SHARE_LADDER = { rows: [
-    { stage: 0, cvBrier: 0.2493, wfBrier: 0.3523, sign: null, verdict: 'base' },
-    { stage: 1, cvBrier: 0.2160, wfBrier: 0.2338, sign: 100, verdict: 'kept' },
-    { stage: 2, cvBrier: 0.2123, wfBrier: 0.2255, sign: 100, verdict: 'kept' },
-    { stage: 3, cvBrier: 0.2093, wfBrier: 0.2236, sign: 100, verdict: 'kept' },
-    { stage: 4, cvBrier: 0.1993, wfBrier: 0.2274, sign: 100, verdict: 'dropped' },
-    { stage: 5, cvBrier: 0.2003, wfBrier: 0.2267, sign: 68, verdict: 'not reached' } ],
-    winner: 3, wfN: 192, wfTrain: 191 };
-  var AUDIT_EVIDENCE = {
-    loo: { M0: 4.913, M1: 5.070, M2: 3.399, M3: 3.741, M4: 3.880, M5: 3.847, M6: 3.895 },
-    wf: { M0: 5.035, M1: 5.294, M2: 3.009, M3: 3.082, M4: 3.259, M5: 20.160, M6: 65.037 },
-    wfTestable: 95, wfTrain: 47, wfTest: 48
-  };
-  var HELD_OUT_REASON = 'the sealed watchlist leaves this protocol out for a reason the snapshot does not show (likely a product of a protocol that has a token); held out of the ranking, not valued';
+  var HELD_OUT_REASON = 'the sealed watchlist leaves this protocol out for a reason the snapshot does not show; held out of the ranking, not valued';
   function heldOut(p, floor, watchlist) {
     return noToken(p) && prodExcl(p) === null && p.tvl_usd >= floor && !watchlist[p.slug];
   }
-  // Farm plan v3: 8 steps [action, fee cost, minutes, wait weeks].
-  // A snapshot figure carries an " S" tag; a step's cost is the fee-tier midpoint x its transactions.
+  // Farm plan v3: 8 steps. " S" = snapshot figure; cost = fee-tier midpoint x tx.
   var PLAYBOOKS = {
     lend: ['lending', 30,
       [[2, 0, 'Deposit {first} accepted collateral; confirm it shows.'],
@@ -274,7 +268,7 @@
     var r = t === 'A' ? [0.01, 0.10] : t === 'B' ? [0.10, 1.00] : [1.00, 10.00];
     return { tier: t, lo: r[0], hi: r[1], mid: (r[0] + r[1]) / 2, known: i >= 0 };
   }
-  // Plan TVL to two decimals ($1.63B) so close TVLs read differently.
+  // Plan TVL: 2 decimals so close TVLs differ.
   function fmtPlanUsd(n) {
     if (n >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
     if (n >= 1e6) return '$' + (n / 1e6).toFixed(1) + 'M';
@@ -294,7 +288,6 @@
       (row.listed === '2025-05-20' ? ' — this date is a bulk-onboarding date for a cohort of protocols, so the age is low-confidence' : '');
     return chg + '; ' + age + '.';
   }
-  // One no-claim sentence per plan (launch date, points program, audit).
   var NO_CLAIM = 'The snapshot records no launch date, points program or audit, so none is claimed here.';
   // p5: 5th percentile of the board rows' 7-day changes (buildBoard).
   function farmSteps(row, asOf, p5) {
@@ -382,7 +375,7 @@
       if (d !== null && asOf !== null) knownAges.push(asOf - d);
     }
     var fbAge = median(knownAges) || 365;
-    // Fit the size curve once; the range comes from the leave-one-out residuals.
+  // Range from LOO residuals.
     var fit = fitSizeCurve(tokens);
     var loo = looStats(tokens);
     var resSorted = sortedNums(loo.residuals);
@@ -436,11 +429,10 @@
       if (b.tvl !== a.tvl) return b.tvl - a.tvl;
       return a.slug < b.slug ? -1 : (a.slug > b.slug ? 1 : 0);
     });
-    // 5th percentile of the board rows' 7-day changes (exit rule, 2nd leg).
     var chgVals = scored.map(function (x) { return x.chg; }).filter(function (v) { return v !== null; }).sort(function (a, b) { return a - b; });
     var p5Change = quantile(chgVals, 0.05);
     var bootRows = scored.map(function (row) { return { tvl: row.tvl, ageDays: (row.ageDays !== null && row.listed !== params.cohortDate) ? row.ageDays : null, chg: row.chg, nchains: row.chains.length, category: row.category }; });
-    // Bootstrap at build time (tools/share-boot.mjs via params.bootFn).
+    // Bootstrap via params.bootFn.
     var boot = params.bootFn ? params.bootFn(shareRows, bootRows) : scored.map(function (row) { return [row.share, row.share]; });
     var rows = [], radarRows = [];
     for (var r = 0; r < scored.length; r++) {
@@ -453,8 +445,7 @@
     }
     var heldRows = [];
     for (var h = 0; h < held.length; h++) heldRows.push([held[h].slug, held[h].name, held[h].category, held[h].tvl_usd]);
-    // Protocols that already record a token (416), for the Token trades tab:
-    // [name, category, TVL, valid mcap or null]; mcap valid only if > 0.
+    // Tokened protocols, for the Token trades tab.
     var tokened = [];
     for (var t = 0; t < protocols.length; t++) {
       var tp = protocols[t];
@@ -462,7 +453,7 @@
       tokened.push([tp.name, tp.category, tp.tvl_usd, (typeof tp.mcap_usd === 'number' && tp.mcap_usd > 0) ? Math.round(tp.mcap_usd) : null]);
     }
     tokened.sort(function (a, b) { return b[2] - a[2] || (a[0] < b[0] ? -1 : 1); });
-    var fitTokens = tokens.map(function (t) { return [t.tvl, t.mcap, t.ageDays, t.slug]; });
+    var fitTokens = tokens.map(function (t) { return [t.tvl, t.mcap, t.ageDays, t.slug, t.category, t.chg, t.nchains]; });
     var shareTokens = shareRows.map(function (r) { return [r.tvl, r.ageDays, r.chg, r.nchains, r.category, r.y, r.listed, r.slug]; });
     return {
       rows: rows,
@@ -472,8 +463,7 @@
         rangeQ: { q25: q25, q75: q75, q10: q10, q90: q90 },
         loo: { m2: loo.m2, m1: loo.m1 },
         wfCov: { cov50: wf.cov50, cov80: wf.cov80, n: wf.n },
-        evidence: AUDIT_EVIDENCE,
-        shareLadder: SHARE_LADDER,
+        shareLadder: params.shareLadder,
         fitTokens: fitTokens,
         shareFit: { beta: shareFit.beta, medY: shareFit.medY, stage: 3 },
         shareTokens: shareTokens,
@@ -495,5 +485,5 @@
       stats: { board: rows.length, topImplied: scored.length ? scored[0].implied : 0, fallbackAge: Math.round(fbAge) }
     };
   }
-  globalThis.RadarModel = { PARAMS: DEFAULTS, buildBoard, fmtUsd, fmtPlanUsd, prodExcl, noToken, heldOut, HELD_OUT_REASON, tokTable, fitSizeCurve, predictSize, looStats, wfCov, quantile, median, fitShare, shareOf, farmSteps, familyOf, startChain, feeTierOf, capitalTier, SCENARIO, netEconomics };
+  globalThis.RadarModel = { PARAMS: DEFAULTS, buildBoard, fmtUsd, fmtPlanUsd, prodExcl, noToken, heldOut, HELD_OUT_REASON, tokTable, fitSizeCurve, predictSize, looStats, wfCov, wfMed, predM1, quantile, median, fitShare, shareOf, farmSteps, familyOf, startChain, feeTierOf, capitalTier, SCENARIO, netEconomics };
 })();

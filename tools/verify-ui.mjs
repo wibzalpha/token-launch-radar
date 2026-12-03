@@ -84,7 +84,7 @@ check('detail USDD shows implied $38M', detailText.includes('$38M'));
 check('detail USDD shows value-if $55M and share', detailText.includes('$55M') && detailText.includes('Share of comparables'));
 check('detail USDD shows disclosure', detailText.includes('USDD token already trades') && detailText.includes('hypothetical for the row as recorded'));
 check('detail USDD shows range bar, not an SVG chart', (await page.$$('#detail svg')).length === 0 && (await page.$$('#detail .bar')).length === 1);
-check('detail USDD shows farm plan table (8 steps + total, Assumed cost/time)', (await page.$$('#detail table.plan-table tbody tr')).length === 9 && detailText.includes('Assumed cost') && detailText.includes('Assumed time'));
+check('detail USDD shows farm plan table (9 steps + total, Assumed cost/time)', (await page.$$('#detail table.plan-table tbody tr')).length === 10 && detailText.includes('Assumed cost') && detailText.includes('Assumed time'));
 check('detail USDD shows tokened peers', detailText.includes('Comparable tokened peers'));
 check('detail USDD shows the two drop-share rows, no break-even label', detailText.includes('Drop share that covers fees') && detailText.includes('Drop share for net zero') && !detailText.includes('Break-even'));
 const costs = await page.$$eval('#detail table.plan-table tbody tr td:nth-child(3)', (tds) => tds.map((t) => t.textContent.trim()));
