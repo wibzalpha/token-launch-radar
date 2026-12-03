@@ -13,7 +13,7 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { farmSteps } from './tools/playbooks.mjs';
+import { shareBoot } from './tools/share-boot.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 
@@ -51,7 +51,27 @@ if (!RadarModel || typeof RadarModel.buildBoard !== 'function') {
   process.exit(2);
 }
 
-const { rows, radar, stats } = RadarModel.buildBoard(snapshot, { stepsFn: farmSteps });
+// Prose moved out of dashboard/ (byte budget, cut 8): the methodology
+// paragraphs and the two D6 disclosures live here and travel in data.js;
+// the page renders them. Formulas, the plan generator and net economics
+// stay in dashboard/model.js.
+const METHOD = [
+  "<strong>Filter.</strong> Ranked only if it records no token (no gecko_id, no symbol) and passes the product screen: category not Bridge, Canonical Bridge, Liquid Staking, Liquid Restaking, Restaked BTC or CEX; name with no version marker and no whole word wrapped, staked or staking; name not starting with an exchange name. Above the $50M floor but off the sealed watchlist: held out, not valued.",
+  "<strong>Valuation.</strong> Three numbers name the value, plainly, everywhere: \"Value if a token launches\", \"Share of comparables that record a token\", \"Implied value (value × share)\". Value if launches comes from a size curve on the 128 distinct tokens that trade: ln(value if launches) = a + b × ln(TVL/$100M), ordinary least squares (refitted live here). The slope is below 1, so a bigger TVL earns a smaller share of it. The range is the central 50% of the leave-one-out residuals of the value-if, multiplied by the share. The range carries the uncertainty; there is no confidence word next to it.",
+  "<strong>Share.</strong> The share is a second model: logistic regression on the 442 protocols the product screen leaves in, from years listed, ln TVL and 7-day growth (refitted live). It asks a different question: the share of comparables that already record a token. Age and growth enter through this share: they predict token presence, not value. The implied value is the product: the cohort average — what a token is worth for protocols like this one, counting those that record no token as zero. It is the entry's own hypothetical claim. The rules say: \"This bounty asks what a token would be worth if the protocol's record stayed as it is, and what a reader should do to farm the protocol before or after it issues one; it does not predict whether or when a token is issued, and a board's implied value is the entry's own claim, never one make.fun makes.\" So the product is not a probability that this protocol issues a token, nor a forecast. Each detail view shows the share ± from 100 seeded bootstrap refits. Coverage was measured for the value-if-launched range only (stated 50%, actual 56% walk-forward; 80%: stated 80%, actual 77%); no coverage was measured for the product range itself, because the share multiplies the whole range.",
+  "<strong>Data check.</strong> Each row carries a data-check label instead of a confidence word: complete, or its data gaps (age missing, age low-confidence, 7-day change missing, big 7-day move). Age uses listed_at against the snapshot date (the 2025-05-20 cohort is a bulk-onboarding date, so its age is low-confidence; the share model gives those rows the median years). A 7-day move of at least 50% counts as a data gap.",
+  "<strong>Farm plans.</strong> Each plan comes from a playbook for the protocol's category plus the row's own numbers (chain, TVL, 7-day change, age). The generator lives in model.js; the page reads the finished plan from data.js. Snapshot figures carry an S tag; every dollar, minute and week figure not from the snapshot sits under an 'Assumed cost' or 'Assumed time' heading. Fee ranges are typical per-transaction figures, not measurements. The fee budget counts the transactions a reader really needs: approval, action, and one exit per position opened.",
+  "<strong>Limits.</strong> The snapshot has no fees, per-chain TVL, parentProtocol, audits or TVL history beyond the 7-day change. The plans state gaps rather than inventing. The share is read from a cross-section, not a hazard: older protocols record tokens partly because tokens bring tracking and attention, and listed_at is a tracking date, not a launch date. Implied value is this entry's own hypothetical claim, not a prediction of whether or when a token is issued; no return is promised.",
+  "<strong>Not financial advice.</strong> Verify the protocol's official URL yourself before connecting a wallet; beware phishing links and lookalike sites."
+];
+const DISCLOSURES = {
+  "bittensor-dtao": "Bittensor’s TAO already trades, but this row records no token in the snapshot, so it is scored like every other row; the implied value is hypothetical for the row as recorded.",
+  "usdd": "The USDD token already trades, but this row records no token in the snapshot, so it is scored like every other row; the implied value is hypothetical for the row as recorded."
+};
+
+const { rows, radar, stats } = RadarModel.buildBoard(snapshot, { stepsFn: RadarModel.farmSteps, bootFn: shareBoot });
+radar.method = METHOD;
+radar.disclosures = DISCLOSURES;
 
 // Internal validation mirroring the gate, before anything is written.
 function fail(msg) {

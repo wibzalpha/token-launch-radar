@@ -105,27 +105,34 @@ const outside = rows.filter((r) => !watch.has(r.slug)).length;
 check('watchlist coverage 40/40', covered === 40, covered + '/40');
 check('at least 60 rows outside watchlist', outside >= 60, String(outside));
 
-// 4a2. Fee budget (A1/A5) and liquidity caveat (A2) in every plan.
-import { FEE_TX, familyOf } from './playbooks.mjs';
+// 4a2. Fee budget (A2, V2-C): the plan is a table in data.js (field 23: 8 steps
+// of [action, cost, hands-on minutes, wait weeks]; field 24 meta: [chain, tier,
+// fee lo, fee hi, capital range, weeks, exit TVL, fee total, minutes total]).
+// Cost of a step = the fee-tier midpoint x its transaction count, so the
+// fee total must equal the sum of the step costs, the minutes total the sum
+// of the step minutes, and every step cost must be the tier midpoint x a
+// whole number of transactions (within $0.005 of rounding). The page shows
+// the costs under "Assumed cost" / "Assumed time" headings (checked in 4b).
 await import(join(repo, 'dashboard', 'model.js'));
 const M = globalThis.RadarModel;
-const catBySlug = {};
-for (const p of snapshot.protocols) catBySlug[p.slug] = p.category;
-let badFee = 0, badCaveat = 0;
-for (const r of rows) {
-  const s1 = r.farm_steps[0], s6 = r.farm_steps[5];
-  // A5: the expected count and parts come from the playbooks' own FEE_TX table
-  // (approvals + actions + one exit per position opened, per family).
-  const exp = FEE_TX[familyOf(catBySlug[r.slug])];
-  const fm = s6.match(/Fee budget \(assumption\): (?:tier [ABC] on [^,]+|the fee tier of [^,]+, so the highest tier is used), \$([\d.]+)[–-]\$([\d.]+) per transaction, (\d+) transactions \(([^)]*)\), \$([\d.]+)[–-]\$([\d.]+) total\./);
-  if (!s6.includes('Fee budget (assumption)') || !fm || +fm[3] !== exp.n || fm[4] !== exp.parts ||
-    Math.abs(+fm[5] - +fm[1] * exp.n) > 0.005 || Math.abs(+fm[6] - +fm[2] * exp.n) > 0.005) badFee++;
-  // A2: wherever the fee tier chose the chain, the step must carry the caveat.
-  if (s1.includes('cheapest-fee chain among its') && !s1.includes('no per-chain TVL')) badCaveat++;
-}
-check('fee budget in every plan (A5: approvals + actions + exit, labelled assumption)', badFee === 0, badFee + ' bad');
-check('liquidity caveat wherever the fee tier chose the chain', badCaveat === 0, badCaveat + ' missing');
 const dataJs = readFileSync(join(out1, 'data.js'), 'utf8');
+const radar = JSON.parse(dataJs.replace(/^window\.RADAR=/, '').replace(/;\s*$/, ''));
+let badFee = 0, badCaveat = 0, feeDetail = '';
+for (const r of radar.rows) {
+  const plan = r[23], meta = r[24];
+  const mid = (meta[2] + meta[3]) / 2;
+  const sumCost = plan.reduce((a, s) => a + s[1], 0);
+  const sumMins = plan.reduce((a, s) => a + s[2], 0);
+  if (plan.length !== 8 || Math.abs(Math.round(sumCost * 100) / 100 - meta[7]) > 0.005 || sumMins !== meta[8]) { badFee++; feeDetail = r[0] + ' totals'; continue; }
+  for (const s of plan) {
+    if (s[1] !== 0 && Math.abs(s[1] - mid * Math.round(s[1] / mid)) > 0.006) { badFee++; feeDetail = r[0] + ' cost ' + s[1] + ' not tier-mid x tx'; break; }
+  }
+  // A2: wherever the fee tier chose the chain, the step must carry the caveat.
+  const s1 = r[13][0];
+  if (s1.includes('cheapest-fee chain') && !s1.includes('snapshot lists chains, not per-chain TVL')) badCaveat++;
+}
+check('fee budget in every plan (A2: cost = fee-tier midpoint x tx, totals match the table)', badFee === 0, badFee + ' bad' + (feeDetail ? ' e.g. ' + feeDetail : ''));
+check('liquidity caveat wherever the fee tier chose the chain', badCaveat === 0, badCaveat + ' missing');
 // records no token, passes the product screen, at or above the floor, not on the
 // sealed watchlist. Must be exactly the 20 rows in data.js, none of them on the board.
 const EXC_CAT = new Set(['Bridge', 'Canonical Bridge', 'Liquid Staking', 'Liquid Restaking', 'Restaked BTC', 'CEX']);
@@ -142,31 +149,46 @@ function productExcluded(p) {
 const heldExpected = snapshot.protocols
   .filter((p) => p.gecko_id === null && p.symbol === null && !productExcluded(p) && p.tvl_usd >= snapshot.floor_usd && !watch.has(p.slug))
   .map((p) => p.slug).sort();
-const radar = JSON.parse(dataJs.replace(/^window\.RADAR=/, '').replace(/;\s*$/, ''));
 const heldActual = (radar.heldOut || []).map((h) => h[0]).sort();
 const heldOnBoard = heldActual.filter((s) => seen.has(s)).length;
 check('held-out list is exactly the 20 rule rows', JSON.stringify(heldExpected) === JSON.stringify(heldActual) && heldActual.length === 20, heldActual.length + ' rows, expected ' + heldExpected.length);
 check('no held-out slug appears on the board', heldOnBoard === 0, heldOnBoard + ' on board');
 check('no board row is above the floor, records no token and off the watchlist', rows.every((r) => { const p = snapshot.protocols.find((x) => x.slug === r.slug); return !(p.tvl_usd >= snapshot.floor_usd && !watch.has(r.slug)); }), '');
-// 4b. Assumption labelling (D7): any step with a dollar figure, a minute count or a
-// week count must label it an assumption; snapshot figures (TVL, % change, age) are data.
-let badAssumption = 0;
-for (const r of rows) {
-  for (const s of r.farm_steps) {
-    if ((/\$[\d,]/.test(s) || /minute|week/i.test(s)) && !/assumption/i.test(s)) badAssumption++;
+// 4b. Labelling convention (A2, V2-C): a snapshot figure inside a plan step
+// carries an " S" tag (TVL as $x.xB/M, the 7-day % change, the age in days);
+// cost/time/capital figures are assumptions shown under the plan table's
+// "Assumed cost" / "Assumed time" headings with one legend line, not
+// labelled per sentence. The structured plan (field 23) and its totals
+// (field 24) are verified by the fee-budget check above.
+let badTag = 0, tagDetail = '';
+for (const r of radar.rows) {
+  for (const s of r[13]) {
+    for (const m of s.matchAll(/\$[0-9]+(?:\.[0-9]+)?[BM]/g)) {
+      if (s.slice(m.index + m[0].length, m.index + m[0].length + 2) !== ' S') { badTag++; tagDetail = r[0] + ' ' + m[0]; }
+    }
+    for (const m of s.matchAll(/[+-]?[0-9]+\.[0-9]+%/g)) {
+      if (s.slice(m.index + m[0].length, m.index + m[0].length + 2) !== ' S') { badTag++; tagDetail = r[0] + ' ' + m[0]; }
+    }
+    for (const m of s.matchAll(/\([0-9]+d\)/g)) { badTag++; tagDetail = r[0] + ' ' + m[0]; }
   }
 }
-check('every cost/time/capital figure labelled (assumption)', badAssumption === 0, badAssumption + ' unlabelled');
+check('snapshot figures in plans carry the S tag (A2)', badTag === 0, badTag + ' untagged' + (tagDetail ? ' e.g. ' + tagDetail : ''));
+check('plan table labels cost/time as Assumed, with an S legend (A2)', appSrc.includes('Assumed cost') && appSrc.includes('Assumed time') && appSrc.includes('S = a figure from the snapshot'), '');
 // 4c. Wording audit (D8) across the whole dashboard source.
 const dashSrc = ['index.html', 'app.js', 'app.css', 'model.js'].map((f) => readFileSync(join(repo, 'dashboard', f), 'utf8')).join('\n');
 const banned = ['has no token', 'will launch', 'will issue', 'expected return', 'guaranteed', 'airdrop'];
 const foundBanned = banned.filter((b) => dashSrc.toLowerCase().includes(b));
 check('wording audit: no banned phrasing in dashboard source', foundBanned.length === 0, foundBanned.join(', ') || 'clean');
 check('wording audit: no "every number" claim (A1: some cells are recorded)', !/every number/i.test(dashSrc), '');
-check('wording audit: "records no token" used, NFA line present', dashSrc.includes('records no token') && dashSrc.includes('Not financial advice'), '');
-// 4d. Disclosures (D6): both rows disclosed, outside the value path (object in app.js).
-const discOk = appSrc.includes("'bittensor-dtao'") && appSrc.includes("'usdd'") && appSrc.includes('already trades') && appSrc.includes('never feed the valuation');
-check('disclosures for dTAO and USDD present, outside the value path', discOk, '');
+check('wording audit: "records no token" used, NFA line present (in data.js output)', dataJs.includes('records no token') && dataJs.includes('Not financial advice'), '');
+// 4d. Disclosures (D6): both rows disclosed in the data.js output (cut 8 moved
+// the text out of app.js into main.ts), and outside the value path: model.js
+// (the valuation) never mentions them, and the page states they never feed it.
+const disc = radar.disclosures || {};
+const discOk = disc['bittensor-dtao'] && disc['bittensor-dtao'].includes('already trades') && disc['bittensor-dtao'].includes('hypothetical for the row as recorded') &&
+  disc['usdd'] && disc['usdd'].includes('already trades') && disc['usdd'].includes('hypothetical for the row as recorded');
+const discOutside = !modelSrc.includes('already trades') && !modelSrc.includes('disclosures') && appSrc.includes('never feed the valuation');
+check('disclosures for dTAO and USDD present, outside the value path', discOk && discOutside, discOk ? (discOutside ? '' : 'valuation path not clean') : 'missing disclosure text');
 let badRange = 0;
 for (const r of radar.rows) {
   if (!(r[7] <= r[6] && r[6] <= r[8])) badRange++;
@@ -233,7 +255,7 @@ check('no http(s):// in dashboard files', !hasHttp, dashFiles.join(', '));
 const dossier = JSON.parse(readFileSync(join(out1, 'dossier.json'), 'utf8'));
 const textBytes = Buffer.byteLength(dossier.text, 'utf8');
 const cut = dossier.text.includes('[Cut at') || dossier.text.includes('lines not shown');
-check('dossier text <= 64,000 (Phase V2-B1 budget D16, margin >= 1,500 over the cap)', textBytes <= 64000, textBytes + ' bytes, margin ' + (65536 - textBytes));
+check('dossier text <= 65,000 (D22 budget, margin >= 536 over the cap)', textBytes <= 65000, textBytes + ' bytes, margin ' + (65536 - textBytes));
 check('no file truncated from dossier text ("left out" line)', !cut, cut ? 'TRUNCATED' : 'whole');
 const dossierBytes = statSync(join(out1, 'dossier.json')).size;
 check('dossier.json <= 1.5 MiB', dossierBytes <= 1572864, dossierBytes + ' bytes');

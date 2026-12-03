@@ -4,11 +4,11 @@
 // each variant refits the curve (or perturbs its slope) and re-ranks the same
 // 178 candidates by the new implied value. Usage: node tools/sensitivity.mjs
 import { readFileSync } from 'node:fs';
-import { farmSteps } from './playbooks.mjs';
 
 const snap = JSON.parse(readFileSync('/home/hatch/workspace/makefun-kit/input/snapshot.json', 'utf8'));
 await import(new URL('../dashboard/model.js', import.meta.url));
 const M = globalThis.RadarModel;
+const farmSteps = M.farmSteps;
 
 const base = M.buildBoard(snap, { stepsFn: farmSteps });
 const fit = base.radar.fit;

@@ -34,13 +34,13 @@ const funnel = await page.$eval('#funnel-list', (e) => e.textContent);
 const c = R.counts;
 check('funnel numbers match data', ['758', '416', '342', '144', '20', '178'].every((n) => funnel.includes(n)), funnel.replace(/\s+/g, ' ').slice(0, 160));
 check('watchlist coverage 40/40 shown', (await page.textContent('#coverage')).includes('40/40'));
-check('top 10 strip has 10 cards', (await page.$$('.topcard')).length === 10);
-check('first top card is Steakhouse Financial', (await page.textContent('.topcard b')).includes('Steakhouse'));
+check('Top-10 strip removed (cut 1)', (await page.$$('.topcard')).length === 0);
 check('board has a Value if launches column', (await page.$$eval('thead button', (bs) => bs.map((b) => b.textContent))).includes('Value if launches'));
+check('board has Verdict and Net/hour columns', (await page.$$eval('thead button', (bs) => bs.map((b) => b.textContent))).includes('Verdict') && (await page.$$eval('thead button', (bs) => bs.map((b) => b.textContent))).includes('Net/hour'));
 check('first board row shows value-if $90M and implied $66M', (await page.$eval('#rows tr:first-child', (e) => e.textContent)).includes('$90M') && (await page.$eval('#rows tr:first-child', (e) => e.textContent)).includes('$66M'));
 
 // Sort every column: click each header button, check the rows are ordered by that key.
-const sortKeys = ['rank', 'name', 'category', 'chains', 'tvl', 'valueif', 'implied', 'share', 'chg', 'data'];
+const sortKeys = ['rank', 'name', 'category', 'tvl', 'valueif', 'implied', 'share', 'chg', 'data', 'verdict', 'nethour'];
 for (const k of sortKeys) {
   await page.click('thead button[data-sort="' + k + '"]');
   await page.waitForTimeout(80);
@@ -83,8 +83,8 @@ check('detail USDD shows rank 4', detailText.includes('#4 USDD'));
 check('detail USDD shows implied $38M', detailText.includes('$38M'));
 check('detail USDD shows value-if $55M and share', detailText.includes('$55M') && detailText.includes('Share of comparables'));
 check('detail USDD shows disclosure', detailText.includes('USDD token already trades') && detailText.includes('hypothetical for the row as recorded'));
-check('detail USDD shows range chart svg', (await page.$$('#detail svg')).length === 1);
-check('detail USDD shows farm plan steps', (await page.$$('#detail ol.plan li')).length === 8);
+check('detail USDD shows range bar, not an SVG chart', (await page.$$('#detail svg')).length === 0 && (await page.$$('#detail .bar')).length === 1);
+check('detail USDD shows farm plan table (8 steps + total, Assumed cost/time)', (await page.$$('#detail table.plan-table tbody tr')).length === 9 && detailText.includes('Assumed cost') && detailText.includes('Assumed time'));
 check('detail USDD shows tokened peers', detailText.includes('Comparable tokened peers'));
 // Prev/next from the filtered list (RWA + complete): usdd is not in that list, so prev/next
 // fall back to the full board: previous is Gauntlet (#3), next is Upshift (#5).
@@ -101,6 +101,48 @@ await page.waitForFunction(() => !document.querySelector('#detail').hidden);
 await page.click('#detail .nav a[href="#filter=RWA~~complete"]');
 await page.waitForTimeout(200);
 check('back to board keeps the RWA+complete filter', (await rowCount()) === 12 && (await page.$eval('#cat', (e) => e.value)) === 'RWA');
+
+// Token trades tab (V2-C Part C, STEP 3): 416 rows, search filters, counts
+// match the funnel; switching tabs returns to the 178-row board.
+await page.click('#tab-trades');
+await page.waitForSelector('#trades-rows tr');
+async function tradesCount() { return page.$$eval('#trades-rows tr', (rs) => rs.length); }
+check('token trades tab shows 416 rows', (await tradesCount()) === 416, (await tradesCount()) + ' rows');
+check('token trades counts match the funnel', (await page.textContent('#trades-count')).includes('416 of 416') && (await page.textContent('#trades-count')).includes('128 valid cap') && (await page.textContent('#trades-count')).includes('288 no usable cap') && (await page.textContent('#trades-count')).includes('758 screened') && (await page.textContent('#trades-count')).includes('178 ranked') && (await page.textContent('#trades-count')).includes('20 held out'));
+await page.fill('#tq', 'aave');
+await page.waitForTimeout(200);
+check('token trades search aave = 5 rows', (await tradesCount()) === 5, (await tradesCount()) + ' rows');
+await page.fill('#tq', 'lending');
+await page.waitForTimeout(200);
+check('token trades search lending = 61 rows', (await tradesCount()) === 61, (await tradesCount()) + ' rows');
+await page.fill('#tq', 'veda');
+await page.waitForTimeout(200);
+check('token trades search veda = 0 rows (Veda records no token)', (await tradesCount()) === 0, (await tradesCount()) + ' rows');
+await page.fill('#tq', '');
+await page.waitForTimeout(200);
+check('token trades search cleared = 416 rows', (await tradesCount()) === 416);
+await page.click('#tab-board');
+await page.click('#reset');
+await page.waitForTimeout(200);
+check('back to board tab restores 178 rows', (await rowCount()) === 178);
+
+// Scenario controls (V2-C Part B): changing them recomputes verdicts live;
+// the state survives a direct load through the URL hash.
+await page.selectOption('#sc-ticket', '2000');
+await page.selectOption('#sc-drop', '0.2');
+await page.waitForTimeout(200);
+check('scenario controls recompute chips to FARM 151 at ticket $2000 / drop 20%', (await page.textContent('#chips')).includes('FARM 151'), (await page.textContent('#chips')).replace(/\s+/g, ' ').trim());
+check('scenario recompute is fast (<1s)', (await page.evaluate(() => window.__scenarioMs)) < 1000, (await page.evaluate(() => window.__scenarioMs)) + ' ms');
+check('scenario state written to the hash', (await page.evaluate(() => location.hash)).includes('sc=2000~0.2~0.04~8'));
+await page.goto(URL + '#sc=2000~0.2~0.04~8');
+await page.waitForSelector('#rows tr');
+check('direct-load scenario hash restores ticket/drop/T-bill/weeks', (await page.$eval('#sc-ticket', (e) => e.value)) === '2000' && (await page.$eval('#sc-drop', (e) => e.value)) === '0.2' && (await page.$eval('#sc-tbill', (e) => e.value)) === '0.04' && (await page.$eval('#sc-weeks', (e) => e.value)) === '8');
+check('direct-load scenario hash restores FARM 151 chips', (await page.textContent('#chips')).includes('FARM 151'));
+await page.goto(URL + '#filter=~~~~~MARGINAL&sc=2000~0.2~0.04~8');
+await page.waitForSelector('#rows tr');
+check('direct-load scenario + verdict filter shows 26 MARGINAL rows', (await rowCount()) === 26, (await rowCount()) + ' rows');
+await page.goto(URL);
+await page.waitForSelector('#rows tr');
 
 // Largest (rank 1) and smallest (rank 178) detail pages.
 for (const slug of ['steakhouse-financial', R.rows[177][0]]) {

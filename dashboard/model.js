@@ -1,17 +1,13 @@
-// model.js: valuation + share. Same file for page and main.ts. Farm plans
-// live in tools/playbooks.mjs (main.ts passes them in as params.stepsFn);
-// the page reads the finished steps from data.js, never generates them.
-// Implied value = value if a token launches x share of comparables that
-// record a token. Value if launches: ln(v) = a + b * ln(TVL/100M), OLS on
-// the 128 tokens that trade; b < 1, so value grows slower than TVL. Range
-// = central 50% of the leave-one-out residuals of the value-if, times the
+// model.js: valuation + share. Same file for page and main.ts.
+// Implied value = value if launches x share of comparables. Value if:
+// ln(v) = a + b * ln(TVL/100M), OLS on the 128 tokens that trade; range =
+// central 50% of the leave-one-out residuals of the value-if, times the
 // share. Share: logistic on 442 protocols (years, ln TVL, 7-day growth).
 (function () {
   'use strict';
   var DEFAULTS = {
     cohortDate: '2025-05-20',
-    extremeMovePct: 50,
-    fallbackAgeOverride: null
+    extremeMovePct: 50
   };
   var EXCLUDED_CATEGORIES = {
     'Bridge': 1, 'Canonical Bridge': 1, 'Liquid Staking': 1,
@@ -139,8 +135,8 @@
     }
     return { n: test.length, cov50: c50 / test.length, cov80: c80 / test.length };
   }
-  // Share model (V2-B1): logistic P(records a token) on the protocols the
-  // product screen leaves in. IRLS, ridge 1.0, 25 fixed iterations.
+  // Share model: logistic P(records a token) on the protocols the product
+  // screen leaves in (IRLS, ridge 1.0, 25 fixed iterations).
   function sigmoid(z) { return z >= 0 ? 1 / (1 + Math.exp(-z)) : Math.exp(z) / (1 + Math.exp(z)); }
   function solve(A, b) {
     var n = b.length, M = A.map(function (row, i) { return row.concat([b[i]]); });
@@ -157,7 +153,6 @@
     if (stage >= 1) x.push(r.ageDays !== null ? r.ageDays / 365.25 : medY);
     if (stage >= 2) x.push(Math.log(r.tvl / 1e8));
     if (stage >= 3) x.push(r.chg === null ? 0 : Math.max(-50, Math.min(100, r.chg)) / 100);
-    if (stage >= 5) x.push(Math.log(Math.max(1, r.nchains)));
     return x;
   }
   function fitShare(train, stage) {
@@ -177,113 +172,15 @@
       var step = solve(H, g);
       for (var d = 0; d < p; d++) beta[d] += step[d];
     }
-    var offsets = {};
-    if (stage >= 4) {
-      var byCat = {};
-      for (i = 0; i < train.length; i++) {
-        var z3 = 0; for (a = 0; a < p; a++) z3 += X[i][a] * beta[a];
-        var pr3 = sigmoid(z3), cc = train[i].category;
-        if (!byCat[cc]) byCat[cc] = [];
-        byCat[cc].push([train[i].y - pr3, pr3 * (1 - pr3)]);
-      }
-      for (var cat in byCat) {
-        var rs = byCat[cat], mr = 0, mw = 0;
-        for (var q = 0; q < rs.length; q++) { mr += rs[q][0]; mw += rs[q][1]; }
-        mr /= rs.length; mw /= rs.length;
-        var raw = mw > 1e-9 ? mr / mw : 0, wgt = rs.length / (rs.length + 5);
-        offsets[cat] = Math.max(-2, Math.min(2, wgt * raw));
-      }
-    }
-    return { beta: beta, medY: medY, offsets: offsets, stage: stage };
+    return { beta: beta, medY: medY, stage: stage };
   }
   function shareOf(fit, r) {
     var x = shareX(r, fit.stage, fit.medY), z = 0;
     for (var a = 0; a < x.length; a++) z += x[a] * fit.beta[a];
-    if (fit.stage >= 4) z += fit.offsets[r.category] || 0;
     return sigmoid(z);
   }
-  // Seeded generator (mulberry32), deterministic. Same scheme as the audit
-  // (tools/v2b-share.mjs): CV shuffles slug-sorted rows once with seed
-  // 20261202 and takes fold i % 10; bootstrap resamples with seeds 2000+.
-  function mulberry(seed) {
-    var a = seed >>> 0;
-    return function () {
-      a |= 0; a = (a + 0x6D2B79F5) | 0;
-      var t = Math.imul(a ^ (a >>> 15), 1 | a);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-  function brierOf(preds, ys) {
-    var s = 0;
-    for (var i = 0; i < ys.length; i++) s += (preds[i] - ys[i]) * (preds[i] - ys[i]);
-    return s / ys.length;
-  }
-  // Live 10-fold CV Brier for stages 0..3 (audit scheme, see above).
-  function shareCV(train, maxStage) {
-    var rows = train.slice().sort(function (a, b) { return a.slug < b.slug ? -1 : (a.slug > b.slug ? 1 : 0); });
-    var sh = rows.slice(), r = mulberry(20261202);
-    for (var i = sh.length - 1; i > 0; i--) { var j = Math.floor(r() * (i + 1)); var t = sh[i]; sh[i] = sh[j]; sh[j] = t; }
-    var foldOf = {};
-    for (var k = 0; k < sh.length; k++) foldOf[sh[k].slug] = k % 10;
-    var out = [];
-    for (var stage = 0; stage <= maxStage; stage++) {
-      var preds = {}, f;
-      for (f = 0; f < 10; f++) {
-        var tr = rows.filter(function (x) { return foldOf[x.slug] !== f; });
-        var te = rows.filter(function (x) { return foldOf[x.slug] === f; });
-        if (stage === 0) {
-          var prev = tr.filter(function (x) { return x.y === 1; }).length / tr.length;
-          for (var q = 0; q < te.length; q++) preds[te[q].slug] = prev;
-        } else {
-          var m = fitShare(tr, stage);
-          for (var q2 = 0; q2 < te.length; q2++) preds[te[q2].slug] = shareOf(m, te[q2]);
-        }
-      }
-      out.push(brierOf(rows.map(function (x) { return preds[x.slug]; }), rows.map(function (x) { return x.y; })));
-    }
-    return out;
-  }
-  // Live walk-forward Brier for stages 0..3: listed rows sorted by listed
-  // date (slug tiebreak), train earlier half, test later half.
-  function shareWF(train, maxStage) {
-    var dated = train.filter(function (x) { return x.listed !== null; })
-      .sort(function (a, b) { return a.listed < b.listed ? -1 : (a.listed > b.listed ? 1 : (a.slug < b.slug ? -1 : (a.slug > b.slug ? 1 : 0))); });
-    var half = Math.floor(dated.length / 2);
-    var tr = dated.slice(0, half), te = dated.slice(half);
-    var out = [];
-    for (var stage = 0; stage <= maxStage; stage++) {
-      var ps;
-      if (stage === 0) {
-        var prev = tr.filter(function (x) { return x.y === 1; }).length / tr.length;
-        ps = te.map(function () { return prev; });
-      } else {
-        var m = fitShare(tr, stage);
-        ps = te.map(function (x) { return shareOf(m, x); });
-      }
-      out.push(brierOf(ps, te.map(function (x) { return x.y; })));
-    }
-    return out;
-  }
-  // Bootstrap IQR of the share for every candidate (100 seeded refits of
-  // the stage-3 share model, seeds 2000..2099, same scheme as the audit).
-  // Runs at build time in main.ts; the page reads the stored [q25, q75].
-  function shareBoot(train, cands) {
-    var acc = cands.map(function () { return []; });
-    for (var b = 0; b < 100; b++) {
-      var r = mulberry(2000 + b), sample = [];
-      for (var i = 0; i < train.length; i++) sample.push(train[Math.floor(r() * train.length)]);
-      var m = fitShare(sample, 3);
-      for (var c = 0; c < cands.length; c++) acc[c].push(shareOf(m, cands[c]));
-    }
-    return acc.map(function (ps) {
-      var s = sortedNums(ps);
-      return [quantile(s, 0.25), quantile(s, 0.75)];
-    });
-  }
-  // Share ladder: audit values (tools/v2b-share.mjs). The page refits each
-  // row's share live from the same fit; only this table's Brier/sign numbers
-  // are carried from the audit, like the value ladder's M0/M3-M6 rows.
+  // Share ladder: audit values (tools/v2b-share.mjs). Only this table's
+  // Brier/sign numbers are carried from the audit; each row's share is live.
   var SHARE_LADDER = { rows: [
     { stage: 0, cvBrier: 0.2493, wfBrier: 0.3523, sign: null, verdict: 'base' },
     { stage: 1, cvBrier: 0.2160, wfBrier: 0.2338, sign: 100, verdict: 'kept' },
@@ -300,6 +197,166 @@
   var HELD_OUT_REASON = 'the sealed watchlist leaves this protocol out for a reason the snapshot does not show (likely a product of a protocol that has a token); held out of the ranking, not valued';
   function heldOut(p, floor, watchlist) {
     return noToken(p) && prodExcl(p) === null && p.tvl_usd >= floor && !watchlist[p.slug];
+  }
+  // Farm plan v3, in this file so page and main.ts share one plan per row.
+  // A plan is 8 steps: [action, fee cost, hands-on minutes, wait weeks].
+  // No cost/time figure in the action text (they live in the table's
+  // "Assumed cost" and "Assumed time" columns). A snapshot figure carries
+  // an " S" tag; a step's cost is the fee-tier midpoint x its transactions.
+  var PLAYBOOKS = {
+    lend: ['lending', 30,
+      [[2, 0, 'Deposit {first} accepted collateral; confirm it shows.'],
+       [1, 0, 'Borrow modestly below the liquidation line; note rate and health factor.'],
+       [1, 1, 'Repay part of the loan after a few days; confirm the repay path.']],
+      'pool risk, liquidation on a collateral fall, withdrawal limits in an illiquid pool; never borrow to the maximum; avoid depositing everything at once',
+      'rates, health factor, collateral'],
+    trade: ['trading', 60,
+      [[3, 0, 'Swap {first} once; confirm the price and the fee.'],
+       [1, 0, 'Provide liquidity to one pair you understand; note the fee share.'],
+       [0, 1, 'Hold; compare earnings with simply holding the assets.']],
+      'pool risk, impermanent loss, liquidation on leverage, slippage on thin pairs; never start at full size; avoid pairs you do not understand',
+      'prices, fees, liquidity depth'],
+    vault: ['vault or curator', 20,
+      [[2, 0, 'Read what the vault does with deposits, then deposit {first} as a test.'],
+       [0, 0, 'Verify the receipt and the position value before adding more.'],
+       [0, 2, 'Leave the deposit; track its value against the market.']],
+      'pool risk, curator changing course, withdrawal delays or lockups; past results do not repeat; avoid depositing unread',
+      'value, curator, strategy'],
+    mint: ['minting or holding', 20,
+      [[2, 0, 'Mint once with {first}; confirm the whole round trip works.'],
+       [0, 2, 'Hold; check how it behaves when the market moves.'],
+       [1, 0, 'Test the exit with a small amount before committing more.']],
+      'pool risk, depeg if a pegged asset loses its peg, redemption or exit limits; never mint the maximum at once; avoid assuming the peg holds',
+      'peg, redemption, value'],
+    chain: ['network', 30,
+      [[2, 0, 'Bridge a small test amount of {first} onto the network; confirm arrival.'],
+       [1, 0, 'Try one core action on the network, such as a swap; note the fee.'],
+       [0, 2, 'Leave a small position; track the network and its apps.']],
+      'pool and bridge risk, a young network\u2019s apps failing, bridge or exit delays; never bridge the full amount first; avoid unofficial bridge addresses; mind finality delays',
+      'activity, fees, apps, finality'],
+    pay: ['payments', 20,
+      [[2, 0, 'Open a small payment channel or make a first payment of {first}; confirm settlement.'],
+       [1, 0, 'Send a second small payment days later; compare fee and settlement time.'],
+       [1, 0, 'Close or reduce the channel with a small amount; learn the exit cost and delay.']],
+      'pool and channel risk, funds locked until the channel closes, routing failures on small payments; never open with the full amount; avoid assuming every payment routes; keep some capacity spare',
+      'balances, fees, capacity, success']
+  };
+  var FAMILY = {
+    'Lending': 'lend', 'CDP': 'lend', 'Collateral Markets': 'lend', 'Uncollateralized Lending': 'lend',
+    'Dexs': 'trade', 'Derivatives': 'trade', 'Basis Trading': 'trade', 'Yield Aggregator': 'trade',
+    'Leveraged Farming': 'trade', 'Prediction Market': 'trade',
+    'Yield': 'vault', 'Onchain Capital Allocator': 'vault', 'Risk Curators': 'vault',
+    'Restaking': 'vault', 'Staking Pool': 'vault', 'Farm': 'vault', 'Indexes': 'vault',
+    'Liquidity Manager': 'vault',
+    'RWA': 'mint', 'Stablecoin Wrapper': 'mint', 'CeDeFi': 'mint',
+    'Insurance': 'mint', 'Governance Incentives': 'mint', 'Interest Rate Derivatives': 'mint',
+    'Anchor BTC': 'mint', 'Decentralized BTC': 'mint', 'Dual-Token Stablecoin': 'mint',
+    'Crypto Card Issuer': 'pay', 'Payments': 'pay',
+    'Chain': 'chain'
+  };
+  function familyOf(category) { return FAMILY[category] || 'mint'; }
+  var CHAIN_DISPLAY = { 'Binance': 'Binance (BNB Chain)' };
+  var CHAIN_TIERS = ['Arbitrum', 'Optimism', 'Base', 'Polygon', 'Linea', 'Blast',
+    'Unichain', 'zkSync Era', 'Scroll', 'Sonic', 'Berachain', 'Solana', 'Sui', 'Aptos',
+    'Avalanche', 'Binance', 'Cronos', 'Celo', 'Gnosis', 'Monad', 'Hyperliquid L1',
+    'Plasma', 'Robinhood Chain', 'Plume Mainnet', 'Flare', 'Bitcoin', 'Ethereum'];
+  function startChain(chains) {
+    var sorted = (chains || []).slice().sort();
+    var best = null, bestTier = 1e9;
+    for (var i = 0; i < sorted.length; i++) {
+      var t = CHAIN_TIERS.indexOf(sorted[i]);
+      if (t >= 0 && t < bestTier) { bestTier = t; best = sorted[i]; }
+    }
+    if (best) {
+      if (sorted.length === 1) return { chain: best, why: 'its only listed chain', byTier: false };
+      return { chain: best, why: 'cheapest-fee chain of its listed chains', byTier: true };
+    }
+    return { chain: sorted[0] || 'Ethereum', why: 'no listed chain is in the fee-tier table, so the first alphabetically is used', byTier: false };
+  }
+  // Fee tier: A = first 10 chains, B = next 10, C = the rest (assumption).
+  function feeTierOf(chain) {
+    var i = CHAIN_TIERS.indexOf(chain);
+    var t = i < 0 ? 'C' : i < 10 ? 'A' : i < 20 ? 'B' : 'C';
+    var r = t === 'A' ? [0.01, 0.10] : t === 'B' ? [0.10, 1.00] : [1.00, 10.00];
+    return { tier: t, lo: r[0], hi: r[1], mid: (r[0] + r[1]) / 2, known: i >= 0 };
+  }
+  // Plan TVL to two decimals ($1.63B) so close TVLs read differently.
+  function fmtPlanUsd(n) {
+    if (n >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
+    if (n >= 1e6) return '$' + (n / 1e6).toFixed(1) + 'M';
+    return fmtUsd(n);
+  }
+  function capitalTier(rank) {
+    if (rank <= 20) return { range: '$500–$2,000', first: '$500' };
+    if (rank <= 60) return { range: '$200–$500', first: '$200' };
+    if (rank <= 120) return { range: '$100–$300', first: '$100' };
+    return { range: '$50–$150', first: '$50' };
+  }
+  function whyNow(row, asOf) {
+    var chg = row.chg === null ? 'no 7-day TVL change in the snapshot' :
+      'TVL ' + (row.chg >= 0 ? '+' : '') + row.chg.toFixed(1) + '% S in 7 days';
+    var age = row.ageDays === null ? 'listing date unknown, so age is not known' :
+      'tracked since ' + row.listed + ' (' + row.ageDays + 'd S)' +
+      (row.listed === '2025-05-20' ? ' — this date is a bulk-onboarding date for a cohort of protocols, so the age is low-confidence' : '');
+    return chg + '; ' + age + '.';
+  }
+  // One no-claim sentence per plan (launch date, points program, audit).
+  var NO_CLAIM = 'The snapshot records no launch date, points program or audit, so none is claimed here.';
+  // p5: 5th percentile of the board rows' 7-day changes (buildBoard).
+  function farmSteps(row, asOf, p5) {
+    var fam = PLAYBOOKS[familyOf(row.category)];
+    var sc = startChain((row.chains || []).slice().sort());
+    var cap = capitalTier(row.rank);
+    var ft = feeTierOf(sc.chain);
+    var r = row.rank;
+    var setup = 20 + (r % 3) * 10;
+    var weeks = 4 + (Math.floor(r / 3) % 3) * 2;
+    var exitTvl = Math.round(row.tvl * 0.8);
+    var steps = [], plan = [];
+    function add(action, tx, mins, wait) {
+      var cost = Math.round(ft.mid * tx * 100) / 100;
+      steps.push(action);
+      plan.push([action, cost, mins, wait]);
+    }
+    var caveat = sc.byTier ? ' First check liquidity on this chain: the snapshot lists chains, not per-chain TVL.' : '';
+    add('Start with ' + row.name + ' on ' + (CHAIN_DISPLAY[sc.chain] || sc.chain) + ': ' + sc.why + '.' + caveat, 0, setup, 0);
+    add('Set aside ' + cap.range + ' test capital for a ' + fmtPlanUsd(row.tvl) + ' S TVL protocol. Keep the rest in your wallet until the first step clears.', 0, 5, 0);
+    for (var a = 0; a < 3; a++) {
+      var act = fam[2][a];
+      add(act[2].replace('{first}', cap.first), act[0], a === 0 ? 15 : 10, act[1]);
+    }
+    var chg = row.chg === null ? 'No 7-day TVL change in the snapshot, so watch for any new movement.' :
+      '7-day change ' + (row.chg >= 0 ? '+' : '') + row.chg.toFixed(1) + '% S: look for a reversal or a continuation.';
+    add('Check the position weekly: watch ' + fam[4] + '. ' + chg + ' Checking costs no transaction.', 0, fam[1] * weeks, weeks);
+    add('Exit if TVL falls below ' + fmtPlanUsd(exitTvl) + ' S or the 7-day change drops below ' + p5.toFixed(1) + '% S (5th percentile of the board). Main risks for a ' + fam[0] + ' protocol: ' + fam[3] + '.', 1, 10, 0);
+    add('Why now: ' + whyNow(row, asOf) + ' ' + NO_CLAIM, 0, 10, 0);
+    var feeTotal = 0, minsTotal = 0;
+    for (var i = 0; i < plan.length; i++) { feeTotal += plan[i][1]; minsTotal += plan[i][2]; }
+    feeTotal = Math.round(feeTotal * 100) / 100;
+    return { steps: steps, plan: plan, effort: minsTotal + ' min hands-on',
+      meta: [sc.chain, ft.tier, ft.lo, ft.hi, cap.range, weeks, exitTvl, feeTotal, minsTotal] };
+  }
+  // Scenario defaults (assumptions) and options. Verdict rule, set before
+  // seeing results: FARM if net/hour >= $10/h (value of time), MARGINAL
+  // if net > $0, SKIP if net <= $0. The drop is a what-if: it applies
+  // only if a token launches; the radar does not predict whether or when.
+  var SCENARIO = { ticket: 500, drop: 0.10, tbill: 0.04, weeks: 8, valueOfTime: 10,
+    tickets: [200, 500, 2000], drops: [0.05, 0.10, 0.20], tbills: [0.02, 0.04, 0.06], horizons: [4, 8, 12] };
+  function netEconomics(row, sc) {
+    var valueIf = row[18], tvl = row[3], ticket = sc.ticket;
+    var fees = 0, mins = 0;
+    for (var i = 0; i < row[23].length; i++) { fees += row[23][i][1]; mins += row[23][i][2]; }
+    fees = Math.round(fees * 100) / 100;
+    var hours = mins / 60;
+    var drop = valueIf * sc.drop * ticket / (tvl + ticket);
+    var forgone = ticket * sc.tbill * sc.weeks / 52;
+    var net = drop - fees - forgone;
+    var netPerHour = hours > 0 ? net / hours : net;
+    var vot = sc.valueOfTime === undefined ? SCENARIO.valueOfTime : sc.valueOfTime;
+    var verdict = netPerHour >= vot ? 'FARM' : net > 0 ? 'MARGINAL' : 'SKIP';
+    var breakeven = fees * (tvl + ticket) / (valueIf * ticket);
+    return { drop: drop, fees: fees, forgone: forgone, net: net, hours: hours,
+      netPerHour: netPerHour, verdict: verdict, breakeven: breakeven };
   }
   function buildBoard(snapshot, overrides) {
     var params = {};
@@ -330,7 +387,6 @@
       if (d !== null && asOf !== null) knownAges.push(asOf - d);
     }
     var fbAge = median(knownAges) || 365;
-    if (params.fallbackAgeOverride !== null && params.fallbackAgeOverride !== undefined) fbAge = params.fallbackAgeOverride;
     // Fit the size curve once; the range comes from the leave-one-out residuals.
     var fit = fitSizeCurve(tokens);
     var loo = looStats(tokens);
@@ -387,19 +443,32 @@
       if (b.tvl !== a.tvl) return b.tvl - a.tvl;
       return a.slug < b.slug ? -1 : (a.slug > b.slug ? 1 : 0);
     });
+    // 5th percentile of the board rows' 7-day changes (exit rule, 2nd leg).
+    var chgVals = scored.map(function (x) { return x.chg; }).filter(function (v) { return v !== null; }).sort(function (a, b) { return a - b; });
+    var p5Change = quantile(chgVals, 0.05);
     var bootRows = scored.map(function (row) { return { tvl: row.tvl, ageDays: (row.ageDays !== null && row.listed !== params.cohortDate) ? row.ageDays : null, chg: row.chg, nchains: row.chains.length, category: row.category }; });
-    var boot = shareBoot(shareRows, bootRows);
+    // Bootstrap at build time (tools/share-boot.mjs via params.bootFn).
+    var boot = params.bootFn ? params.bootFn(shareRows, bootRows) : scored.map(function (row) { return [row.share, row.share]; });
     var rows = [], radarRows = [];
     for (var r = 0; r < scored.length; r++) {
       var row = scored[r];
       row.rank = r + 1;
-      var plan = params.stepsFn(row, snapshot.as_of);
+      var plan = params.stepsFn(row, snapshot.as_of, p5Change);
       row.steps = plan.steps;
       rows.push({ slug: row.slug, name: row.name, rank: row.rank, implied_value_usd: row.implied, farm_steps: row.steps });
-      radarRows.push([row.slug, row.name, row.category, row.tvl, row.chg, row.ageDays, row.implied, row.low, row.high, row.data, row.flags.join(','), row.ratio, row.reasons.join(','), row.steps, plan.effort, row.chains.length, row.chains.slice().sort(), row.share, row.valueIf, row.vLow, row.vHigh, Math.round(boot[r][0] * 10000) / 10000, Math.round(boot[r][1] * 10000) / 10000]);
+      radarRows.push([row.slug, row.name, row.category, row.tvl, row.chg, row.ageDays, row.implied, row.low, row.high, row.data, row.flags.join(','), row.ratio, row.reasons.join(','), row.steps, plan.effort, row.chains.length, row.chains.slice().sort(), row.share, row.valueIf, row.vLow, row.vHigh, Math.round(boot[r][0] * 10000) / 10000, Math.round(boot[r][1] * 10000) / 10000, plan.plan, plan.meta]);
     }
     var heldRows = [];
     for (var h = 0; h < held.length; h++) heldRows.push([held[h].slug, held[h].name, held[h].category, held[h].tvl_usd]);
+    // Protocols that already record a token (416), for the Token trades tab:
+    // [name, category, TVL, valid mcap or null]; mcap valid only if > 0.
+    var tokened = [];
+    for (var t = 0; t < protocols.length; t++) {
+      var tp = protocols[t];
+      if (noToken(tp)) continue;
+      tokened.push([tp.name, tp.category, tp.tvl_usd, (typeof tp.mcap_usd === 'number' && tp.mcap_usd > 0) ? Math.round(tp.mcap_usd) : null]);
+    }
+    tokened.sort(function (a, b) { return b[2] - a[2] || (a[0] < b[0] ? -1 : 1); });
     var fitTokens = tokens.map(function (t) { return [t.tvl, t.mcap, t.ageDays, t.slug]; });
     var shareTokens = shareRows.map(function (r) { return [r.tvl, r.ageDays, r.chg, r.nchains, r.category, r.y, r.listed, r.slug]; });
     return {
@@ -426,10 +495,12 @@
         },
         heldOut: heldRows,
         heldOutReason: HELD_OUT_REASON,
+        tokened: tokened,
+        p5Change: p5Change,
         rows: radarRows
       },
       stats: { board: rows.length, topImplied: scored.length ? scored[0].implied : 0, fallbackAge: Math.round(fbAge) }
     };
   }
-  globalThis.RadarModel = { PARAMS: DEFAULTS, buildBoard: buildBoard, fmtUsd: fmtUsd, prodExcl: prodExcl, noToken: noToken, heldOut: heldOut, HELD_OUT_REASON: HELD_OUT_REASON, tokTable: tokTable, fitSizeCurve: fitSizeCurve, predictSize: predictSize, looStats: looStats, wfCov: wfCov, quantile: quantile, median: median, fitShare: fitShare, shareOf: shareOf, shareCV: shareCV, shareWF: shareWF, shareBoot: shareBoot };
+  globalThis.RadarModel = { PARAMS: DEFAULTS, buildBoard, fmtUsd, prodExcl, noToken, heldOut, HELD_OUT_REASON, tokTable, fitSizeCurve, predictSize, looStats, wfCov, quantile, median, fitShare, shareOf, farmSteps, familyOf, startChain, feeTierOf, capitalTier, SCENARIO, netEconomics };
 })();

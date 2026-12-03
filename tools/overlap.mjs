@@ -5,7 +5,9 @@
 // count how many of the 8 steps differ; neighbours must differ in >= 3 steps
 // (not just a name swap). Dev only. Usage: node tools/overlap.mjs
 import { readFileSync } from 'node:fs';
-import { familyOf } from './playbooks.mjs';
+globalThis.window = {};
+await import('../dashboard/model.js');
+const { familyOf } = globalThis.RadarModel;
 
 const dataJs = readFileSync('/tmp/token-radar-check/out1/data.js', 'utf8');
 const R = JSON.parse(dataJs.replace(/^window\.RADAR=/, '').replace(/;\s*$/, ''));
