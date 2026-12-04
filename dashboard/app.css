@@ -9,7 +9,8 @@ h3{font-size:16px;margin:4px 0}
 p{margin:0 0 4px}
 .promise{font-size:17px}
 .muted,.legend{color:var(--mu)}
-.card{background:var(--sf);border:var(--b);border-radius:8px;padding:8px;margin:4px 0}
+.card,.note{border-radius:8px;padding:8px}
+.card{background:var(--sf);border:var(--b);margin:4px 0}
 a{color:var(--ac)}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
@@ -22,15 +23,16 @@ button{cursor:pointer}
 #funnel-list b{font-size:15px}
 #funnel-list span{font-size:13px;color:var(--mu)}
 .legend{font-size:13px}
-.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 16px}.controls input,.controls select,.controls button{padding:8px;border:var(--b);border-radius:8px;min-height:40px}.controls input,.controls select{background:var(--bg)}
-.controls input{flex:1 1 200px}
+.controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 16px}.controls input,.controls select,.controls button,#tq{padding:8px;border:var(--b);border-radius:8px;min-height:40px}.controls input,.controls select,#tq{background:var(--bg)}
+.controls input{flex:0 1 180px}
+#acct{flex:1 1 100%}
 .controls>button{padding:8px 16px;border-color:var(--ac);background:var(--ac);color:var(--oa)}
 .sc{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 100%}
 #chips{flex:1 1 100%;margin:0;display:flex;flex-wrap:wrap;gap:8px}
 #scenario-line{flex:1 1 100%;margin:0}
 #best{margin:0}
 .chip{padding:4px 10px;border:var(--b);border-radius:999px;background:var(--bg);white-space:nowrap}
-.vf::before{content:"● "}.vm::before{content:"◐ "}.vs::before{content:"○ "}
+.vf::before{content:"● "}.vm::before{content:"◆ "}.vs::before{content:"○ "}
 .stag{font-size:11px;border:var(--b);border-radius:3px;padding:0 2px}
 .chip.on{background:var(--ac);color:var(--oa);border-color:var(--ac)}
 #result-count{margin:0 0 0 auto}
@@ -51,11 +53,11 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 .plan-table td{padding:6px 8px}
 .detail-grid{display:grid;grid-template-columns:1fr 1.4fr;gap:0 24px}
 .plan-table td:nth-child(2){white-space:normal}
-@media (max-width:900px){.detail-grid{grid-template-columns:1fr}}
+
 dl{display:grid;grid-template-columns:minmax(120px,1fr) 2fr;gap:6px 16px;margin:0 0 8px}
 dt{font-weight:700}
 dd{margin:0}
-.note{border:1px solid var(--ac);border-radius:8px;padding:8px;background:var(--so);margin:16px 0}
+.note{border:1px solid var(--ac);background:var(--so);margin:16px 0}
 .nav{display:flex;justify-content:space-between;gap:8px;margin-top:16px}
 @media (max-width:560px){h1{font-size:24px}dl{grid-template-columns:1fr}dd{margin-bottom:8px}}
 .evgrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 16px}
@@ -64,5 +66,5 @@ dd{margin:0}
 .evgrid table{font-size:12px}
 .evgrid th,.evgrid td{padding:2px 6px}
 .winner td{font-weight:700;background:var(--so)}
-@media (max-width:900px){.evgrid{grid-template-columns:1fr}}
-#tq{padding:8px;border:var(--b);border-radius:8px;background:var(--bg);width:100%;margin:0 0 8px}
+@media (max-width:900px){.detail-grid{grid-template-columns:1fr}.evgrid{grid-template-columns:1fr}}
+#tq{width:100%;margin:0 0 8px}

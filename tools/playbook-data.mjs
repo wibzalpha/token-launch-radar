@@ -69,5 +69,25 @@ export const TABLES = {
       'Avalanche', 'Binance', 'Cronos', 'Celo', 'Gnosis', 'Monad', 'Hyperliquid L1',
       'Plasma', 'Robinhood Chain', 'Plume Mainnet', 'Flare', 'Bitcoin', 'Ethereum'],
   noClaim:   'The snapshot records no launch date, points program or audit, so none is claimed here.',
+  // Plan sentences (V5 Part 0b): the farm-step wording moved out of
+  // dashboard/model.js; ~N~ placeholders are filled by fmtT there.
+  // The generator, fee/time math and exit rule stay in model.js.
+  plan:   {
+      start: 'Start with ~0~ on ~1~: ~2~.~3~',
+      caveat: ' First check liquidity on this chain: the snapshot lists chains, not per-chain TVL.',
+      whyOnly: 'its only listed chain',
+      whyCheapest: 'cheapest-fee chain of its listed chains',
+      whyFirst: 'no listed chain is in the fee-tier table, so the first alphabetically is used',
+      setAside: 'Set aside ~0~ test capital for a ~1~ S TVL protocol. Keep the rest in your wallet until the first step clears.',
+      chgNone: 'No 7-day TVL change in the snapshot, so watch for any new movement.',
+      chgSome: '7-day change ~0~% S: look for a reversal or a continuation.',
+      weekly: 'Check the position weekly: watch ~0~. ~1~ Checking costs no transaction.',
+      exit: 'Exit if TVL falls below ~0~ S or the 7-day change drops below ~1~% S (5th percentile of the board). Main risks for a ~2~ protocol: ~3~.',
+      whyChgNone: 'no 7-day TVL change in the snapshot',
+      whyChg: 'TVL ~0~% S in 7 days',
+      whyAgeNone: 'listing date unknown, so age is not known',
+      whyAge: 'tracked since ~0~ (~1~d S)~2~',
+      whyCohort: ' — this date is a bulk-onboarding date for a cohort of protocols, so the age is low-confidence'
+    },
   dataWords:   { 'age-unknown': 'age missing', 'age-low-confidence': 'age low-confidence', 'change-unknown': '7-day change missing', 'extreme-7d-move': 'big 7-day move' },
 };

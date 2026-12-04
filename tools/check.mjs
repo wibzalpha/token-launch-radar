@@ -255,7 +255,7 @@ check('no http(s):// in dashboard files', !hasHttp, dashFiles.join(', '));
 const dossier = JSON.parse(readFileSync(join(out1, 'dossier.json'), 'utf8'));
 const textBytes = Buffer.byteLength(dossier.text, 'utf8');
 const cut = dossier.text.includes('[Cut at') || dossier.text.includes('lines not shown');
-check('dossier text <= 65,250 (D23: target 65,000, ceiling 65,250, margin >= 286 to the cap)', textBytes <= 65250, textBytes + ' bytes, margin ' + (65536 - textBytes) + (textBytes <= 65000 ? ', within the 65,000 target' : ', over the 65,000 target'));
+check('dossier text <= 65,236 (D45: target 65,000, ceiling 65,236, margin >= 300 to the cap)', textBytes <= 65236, textBytes + ' bytes, margin ' + (65536 - textBytes) + (textBytes <= 65000 ? ', within the 65,000 target' : ', over the 65,000 target'));
 check('no file truncated from dossier text ("left out" line)', !cut, cut ? 'TRUNCATED' : 'whole');
 const dossierBytes = statSync(join(out1, 'dossier.json')).size;
 check('dossier.json <= 1.5 MiB', dossierBytes <= 1572864, dossierBytes + ' bytes');

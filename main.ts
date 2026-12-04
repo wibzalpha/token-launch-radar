@@ -99,13 +99,43 @@ const SCENARIO = { ticket: 500, drop: 0.10, tbill: 0.04, weeks: 8, valueOfTime: 
 radar.scenario = SCENARIO;
 radar.colLabels = ['Rank', 'Protocol', 'Category', 'TVL', 'Value if launches', 'Implied value', 'Share', '7d', 'Data check', 'Verdict', 'Net/hour'];
 radar.dataLabels = ['complete', 'age missing', 'age low-confidence', '7-day change missing', 'big 7-day move'];
+// Evidence tables (V5 Part 0b): titles + heads + tbody ids; the page builds
+// the three tables from this spec. Display data, not code.
+radar.evTables = [['Value ladder', ['Model', 'LOO', 'WF'], 'evidence-loo'], ['Share ladder', ['Model', 'CV', 'WF', 'Sign', 'Verdict'], 'evidence-share'], ['Printed range: stated vs actual', ['Interval', 'Stated', 'LOO', 'Later'], 'evidence-cov']];
+// Size-curve chart skeleton (V5 Part 0b): heading, svg frame and caption;
+// the page fills axis ticks, band, curve and dots.
+radar.chartTpl = `<h3>Size curve — market cap against TVL (log scales)</h3><svg viewBox="0 0 1100 200" width="1100" style="display:block;margin:0 auto" role="img" aria-label="Market cap against TVL, fitted curve and 50 percent band"><g fill="currentColor" stroke="currentColor" font-size="10">~0~<text x="~1~" y="~2~" text-anchor="middle" stroke="none">TVL (log)</text></g><polygon points="~3~" fill="#1565c0" opacity="0.12"/><polyline points="~4~" fill="none" stroke="#1565c0" stroke-width="2"/>~5~~6~</svg><p class="muted">Blue dots: 128 tokened protocols; line: fitted curve, band: middle 50%. Hollow dots: 178 ranked rows on the curve by construction. Both axes are log scales.</p>`;
+// Accounting bar skeleton + bucket labels/colors (V5 Part 0b).
+radar.acctTpl = `<svg viewBox="0 0 758 20" width="100%" height="20" role="img" aria-label="Accounting: all 758 screened protocols">~0~</svg><p class="legend">~1~ · Buckets sum to ~3~ of ~4~ screened~5~</p><p class="legend">Removed by screen: ~2~</p>`;
+radar.acctMeta = [['watchlist', '#2e7d32'], ['below floor', '#66bb6a'], ['held out', '#fb8c00'], ['tokened · valid cap', '#1565c0'], ['tokened · no cap', '#64b5f6'], ['category', '#616161'], ['version', '#9e9e9e'], ['word', '#bdbdbd'], ['exchange', '#e0e0e0']];
+radar.slNames = ['S0 base', 'S1 + years', 'S2 + ln TVL', 'S3 + growth', 'S4 + category', 'S5 + chains'];
+// Evidence + confidence notes (V5 Part 0b): prose with ~N~ placeholders.
+radar.shareNoteTpl = 'Logistic on ~0~; WF ~1~ earlier / ~2~ later. Coefficients: intercept ~3~, years ~4~, ln TVL ~5~, growth ~6~. Median years ~7~. Kept: Brier fell in both.';
+radar.evNoteTpl = 'Median multiplicative error on held-out tokens (lower is better); WF ~0~ earlier / ~1~ later.';
+radar.confNoteTpl = 'Implied value = value if launches × share (cohort average, not a launch probability). ~0~ of ~1~ rows have a data gap; the range carries the uncertainty.';
+radar.bestNone = 'no row has positive net per hour at this scenario.';
+radar.evIntro = 'Live: value ladder M1–M2, coverage. † Recorded: M0, M3–M6 (tools/v2-audit.mjs bc5563ec); share ladder S0–S5 (tools/v2b-share.mjs cbae76ad).';
+radar.rangeNote = 'Range = central 50% of LOO residuals; a category split failed walk-forward, so the pooled range stays.';
+radar.funnelLabels = ['screened', 'record a token', 'record no token', 'removed by screen', 'held out', 'ranked'];
+radar.rangeOpts = [['', 'Value: any'], ['ge100', '≥ $100M'], ['10-100', '$10M–$100M'], ['1-10', '$1M–$10M'], ['lt1', '&lt; $1M']];
+radar.tradesCountTpl = '~0~ of ~1~ · ~2~ valid cap · ~3~ no usable cap · ~4~ screened · ~5~ ranked · ~6~ held out.';
+radar.proofTpl = '<b>~0~</b> value-if · <b>~1~</b> shares · ranks 1..~2~ · watchlist 40/40 · ledger ~3~ · LOO <b>×~4~ vs ×~5~</b> · range <b>~6~ (stated 50%)</b> · same code produced board.json: <b>~7~</b> · seal <b>~9~</b> · refit ~8~s';
+radar.colKeys = ['rank', 'name', 'category', 'tvl', 'valueif', 'implied', 'share', 'chg', 'data', 'verdict', 'nethour'];
+radar.sortIdx = { name: 1, category: 2, tvl: 3, implied: 6, valueif: 18, chg: 4, share: 17 };
+radar.modelVersion = 'M2+S3';
+// placeholders; the page fills values and boxes S tags once. The plan table
+// and the S legend stay in app.js (check A2 reads them from its source).
+// Detail view skeleton (V5 Part 0b): static markup + prose with ~N~
+// placeholders; the page fills values and boxes S tags once. The plan table
+// and the S legend stay in app.js (check A2 reads them from its source).
+radar.detailTpl = `<h2>#~0~ ~1~</h2><p class="muted">~2~ · ~3~</p><div class="detail-grid"><div><h3>Valuation breakdown</h3><dl><dt>TVL</dt><dd>~4~</dd><dt>Size curve</dt><dd>ln(value if launches) = ~5~ + ~6~ × ln(TVL/$100M), OLS on ~7~ tokens; slope < 1</dd><dt>Value if a token launches</dt><dd>~8~ — ratio ~9~ of TVL</dd><dt>Share of comparables</dt><dd>~10~ — logistic on ~11~; intercept ~12~, years ~13~, ln TVL ~14~, growth ~15~.</dd><dt>Share uncertainty</dt><dd>±~16~pp (middle 50% of 100 seeded bootstrap refits: ~17~%–~18~%)</dd><dt>Implied value</dt><dd>~19~ = ~20~ × ~21~</dd><dt>Range</dt><dd>~22~~23~–~24~ — value-if range × share. Coverage: value-if only, 50% stated / ~25~% WF; none for the product range.</dd><dt>7-day change</dt><dd>~26~</dd><dt>Age</dt><dd>~27~</dd><dt>Position</dt><dd>~28~</dd><dt>Data check</dt><dd>~29~ — the range carries the uncertainty</dd></dl><p class="muted">Position: TVL is a percentile (share of the ~57~ rows at or below this row); 7-day change and age are ranks from the smallest; share and value-if are ranks from the largest.</p><p class="muted">Cohort average — what a token is worth for protocols like this one, counting no-token protocols as zero — not a probability or a forecast.</p><h3>Nearest tokened protocols by TVL — context only</h3><div class="tablewrap"><table><thead><tr><th>Protocol</th><th class="num">TVL</th><th class="num">Market cap</th><th class="num">Cap/TVL</th><th class="num">Curve predicts</th></tr></thead><tbody>~30~</tbody></table></div><p class="muted">Nearest by TVL among the 128 tokened protocols with a valid cap. Peers do not set this row\u2019s value; the curve does.</p>~31~</div><div><h3>Farm plan</h3><p class="muted">Playbook: ~32~ · on ~33~ · test capital ~34~ (assumption) · fee tier ~35~ ($~36~–$~37~ per tx, assumption; costs at midpoint).</p>~38~<p class="muted">~39~</p><h3>Net economics — what-if ($~40~ ticket, ~41~% drop, ~42~% T-bill, ~43~ weeks)</h3><dl><dt>Drop if a token launches</dt><dd>~44~</dd><dt>Fees</dt><dd>~45~</dd><dt>T-bill forgone</dt><dd>~46~</dd><dt>Net</dt><dd>~47~</dd><dt>Hands-on</dt><dd>~48~ h</dd><dt>Net per hour</dt><dd>~49~/h</dd><dt>Verdict</dt><dd>~50~ — share of comparables ~51~ (FARM if net/hour ≥ $10, MARGINAL if net > $0, SKIP if not)</dd><dt>Drop share that covers fees</dt><dd>~52~%</dd><dt>Drop share for net zero</dt><dd>~53~%</dd></dl><h3>Sensitivity — net by drop share and ticket</h3><div class="tablewrap"><table><thead><tr><th>Drop / ticket</th><th class="num">$200</th><th class="num">$500</th><th class="num">$2,000</th></tr></thead><tbody>~58~</tbody></table></div><p class="muted">● = the current scenario. Net = drop − fees − T-bill forgone, at the ticket and drop share in each cell.</p></div></div><div class="nav"><span>~54~</span><a href="~55~">Back to board</a><span>~56~</span></div>`;
 // F2 seal (V3): fingerprint of the model functions the page executes live.
 // The page recomputes the same hash from Function.prototype.toString and
 // compares it with this recorded value; identical means the same code
 // produced board.json. (main.ts is not a dashboard file, so this costs no
-// dossier bytes.) Verified deterministic: Node and browser agree (a402d01b;
-// was 39caf1c3 in V3; changed in V4 Part 0e when SCENARIO moved to data.js
-// and netEconomics took the $10/h default as a literal).
+// dossier bytes.) Verified deterministic: Node and browser agree (9f4b60e4;
+// was a402d01b in V4; changed in V5 Part 0b-9 when netEconomics factored
+// the breakeven ratio and fitShare used Array(p).fill(0)).
 function sealHashStr(s: string): string {
   let x = 0;
   for (let i = 0; i < s.length; i++) x = (x * 31 + s.charCodeAt(i)) >>> 0;

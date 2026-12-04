@@ -21,35 +21,13 @@
 </section>
 <section id="evidence" class="card" aria-labelledby="evidence-h">
 <h2 id="evidence-h">Evidence — live and recorded †</h2>
-<p class="muted">Live: value ladder M1–M2, coverage. † Recorded: M0, M3–M6 (tools/v2-audit.mjs bc5563ec); share ladder S0–S5 (tools/v2b-share.mjs cbae76ad).</p>
+<p class="muted" id="ev-intro"></p>
 <p id="proof-line"></p>
-<div class="evgrid">
-<div>
-<h3>Value ladder</h3>
-<div class="tablewrap"><table>
-<thead><tr><th>Model</th><th>LOO</th><th>WF</th></tr></thead>
-<tbody id="evidence-loo"></tbody>
-</table></div>
-</div>
-<div>
-<h3>Share ladder</h3>
-<div class="tablewrap"><table>
-<thead><tr><th>Model</th><th>CV</th><th>WF</th><th>Sign</th><th>Verdict</th></tr></thead>
-<tbody id="evidence-share"></tbody>
-</table></div>
-</div>
-<div>
-<h3>Printed range: stated vs actual</h3>
-<div class="tablewrap"><table>
-<thead><tr><th>Interval</th><th>Stated</th><th>LOO</th><th>Later</th></tr></thead>
-<tbody id="evidence-cov"></tbody>
-</table></div>
-</div>
-</div>
+<div class="evgrid" id="evgrid"></div>
 <p id="evidence-note" class="muted"></p>
 <div id="chart"></div>
 <p id="share-note" class="muted"></p>
-<p class="muted">Range = central 50% of LOO residuals; a category split failed walk-forward, so the pooled range stays.</p>
+<p class="muted" id="range-note"></p>
 </section>
 <section class="controls card" aria-label="Filters">
 <input id="q" type="search" placeholder="Search name or slug" aria-label="Search by name or slug">
@@ -57,7 +35,7 @@
 <select id="chain" aria-label="Chain"></select>
 <select id="data" aria-label="Data check"></select>
 <select id="range" aria-label="Implied value range"></select>
-<button id="reset" type="button">Reset</button>
+<button id="reset" type="button">Reset</button><button id="exp-csv" type="button">Export CSV</button><button id="exp-json" type="button">Export JSON</button>
 <p id="result-count" role="status"></p>
 <div class="sc" aria-label="Scenario (what-if)"><select id="sc-ticket" aria-label="Ticket"></select><select id="sc-drop" aria-label="Drop share"></select><select id="sc-tbill" aria-label="T-bill rate"></select><select id="sc-weeks" aria-label="Horizon"></select></div>
 <p id="chips" role="group" aria-label="Filters"></p>
@@ -65,7 +43,7 @@
 <p id="best"></p>
 </section>
 <section id="detail" class="card detail" hidden aria-live="polite"></section>
-<p role="tablist" aria-label="Tables"><button type="button" class="chip on" id="tab-board">Board</button> <button type="button" class="chip" id="tab-trades">Token trades</button></p>
+<p role="tablist" aria-label="Tables"><button type="button" class="chip on" id="tab-board">Board</button> <button type="button" class="chip" id="tab-trades">Token trades</button> <span class="legend" id="star-legend"></span></p>
 <div id="pane-board" class="tablewrap">
 <table id="board" aria-label="Ranked protocols">
 <thead><tr></tr></thead>
@@ -81,7 +59,7 @@
 <tbody id="trades-rows"></tbody>
 </table></div>
 </div>
-<p class="legend">★ = sealed watchlist. Implied value = value if launches × share. Share is not a launch probability.</p>
+<p class="legend">Implied value = value if launches × share. Share is not a launch probability.</p>
 <p id="conf-note" class="legend"></p>
 <section id="heldout" class="card" aria-labelledby="heldout-h">
 <h2 id="heldout-h">Held out of the ranking</h2>

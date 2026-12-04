@@ -56,6 +56,11 @@ check('1-board header counts match data.js', (await page.textContent('#counts'))
 // --- V4 G1: accounting bar — all 758 protocols in exclusive buckets, live sum.
 check('accounting bar sums to 758 of 758 screened', (await page.$eval('#acct', (e) => e.textContent)).includes('758 of 758'));
 check('accounting bar has 9 buckets', (await page.$$('#acct svg rect')).length === 9);
+// --- V5 P2/P3: star legend by the tabs, accounting screen legend — both
+// computed from the data.
+check('star legend by the tabs names the watchlist count from data', (await page.textContent('#star-legend')).includes('★ = on the sealed watchlist (' + R.counts.watchlist + ')'));
+const acctText = await page.$eval('#acct', (e) => e.textContent);
+check('accounting legend names the product-screen reasons from data', acctText.includes('Removed by screen') && acctText.includes(R.counts.excluded.category + ' category') && acctText.includes(R.counts.excluded.version + ' version') && acctText.includes(R.counts.excluded.word + ' word') && acctText.includes(R.counts.excluded.exchange + ' exchange'));
 // --- Verdicts + net/hour (V2-C Part B): every board row's verdict and
 // net/hour must equal Node's netEconomics at the default scenario.
 const pageVerd = await page.$$eval('#rows tr', (rs) => rs.map((r) => {
@@ -128,6 +133,23 @@ await page.waitForSelector('#rows tr');
 check('Early tier on direct load shows 138 rows', (await page.textContent('#result-count')).includes('138 of 178'));
 const tierOn = await page.$$eval('#chips .chip[data-t]', (cs) => cs.filter((c) => c.classList.contains('on')).map((c) => c.textContent.trim()));
 check('Early tier chip is filled on direct load', tierOn.length === 1 && tierOn[0] === 'Early', tierOn.join(', '));
+// --- V5 Q3: sort presets + sort state in the hash.
+const sortChips = await page.$$eval('#chips .chip[data-s]', (cs) => cs.map((c) => c.textContent.trim()));
+check('sort presets: Rank, Net/hour, Share', sortChips.length === 3 && sortChips.includes('Rank') && sortChips.includes('Net/hour') && sortChips.includes('Share'), sortChips.join(', '));
+await page.goto(URL + '#filter=~~~~~MARGINAL~~nethour~-1');
+await page.waitForSelector('#rows tr');
+const margNph = R.rows.filter((a) => nodeVerdict(a) === 'MARGINAL').map((a) => [a, M.netEconomics(a, SC).netPerHour]).sort((x, y) => y[1] - x[1]);
+const firstRank = await page.$eval('#rows tr td', (td) => td.textContent.trim());
+check('sort state restores on direct load (MARGINAL, net/hour desc)', (await page.textContent('#result-count')).includes('106 of 178') && firstRank === String(R.rows.indexOf(margNph[0][0]) + 1), 'first rank ' + firstRank + ', expected ' + (R.rows.indexOf(margNph[0][0]) + 1));
+const sortOn = await page.$$eval('#chips .chip[data-s]', (cs) => cs.filter((c) => c.classList.contains('on')).map((c) => c.textContent.trim()));
+check('Net/hour preset is filled on direct load', sortOn.length === 1 && sortOn[0] === 'Net/hour', sortOn.join(', '));
+const topShare = R.rows.filter((a) => nodeVerdict(a) === 'MARGINAL').slice().sort((x, y) => y[17] - x[17])[0];
+await page.click('#chips .chip[data-s="share"]');
+await page.waitForTimeout(200);
+const firstShareRank = await page.$eval('#rows tr td', (td) => td.textContent.trim());
+check('Share preset click sorts by share desc and writes the hash', firstShareRank === String(R.rows.indexOf(topShare) + 1) && (await page.evaluate(() => location.hash)).includes('share~-1'), 'first rank ' + firstShareRank + ', hash ' + (await page.evaluate(() => location.hash)));
+await page.goto(URL);
+await page.waitForSelector('#rows tr');
 await page.goto(URL + '#filter=~~~~~~offlist');
 await page.waitForTimeout(400);
 check('Off-list tier shows the held-out message, empty board', (await page.textContent('#result-count')).includes('20 held out') && (await page.$$('#rows tr')).length === 0);
@@ -187,6 +209,7 @@ const covRows = await page.$$eval('#evidence-cov tr', (rs) => rs.map((r) => r.te
 check('coverage table: 50% and 80% intervals shown', covRows.length === 2 && covRows[0].includes('50%') && covRows[1].includes('80%'));
 // --- V3: seal (F2), best-in-scenario (F3).
 check('seal: same code produced board.json: yes', proofText.includes('same code produced board.json: yes'));
+check('proof line shows the seal value (V5)', proofText.includes('seal ' + R.seal), R.seal);
 const bestHtml = await page.$eval('#best', (e) => e.innerHTML);
 const bestLinks = await page.$$eval('#best a', (as) => as.map((a) => a.getAttribute('href')));
 check('best in scenario: 3 rows with link, verdict and net/hour', bestLinks.length === 3 && bestLinks.every((h) => h.startsWith('#detail=')) && bestHtml.includes('/h'));
@@ -207,7 +230,21 @@ check('2-detail share uncertainty from the bootstrap', dt.includes('Share uncert
 check('2-detail implied = value x share, cohort average', dt.includes('Implied value') && dt.includes(fmt(d[18]) + ' × ' + Math.round(d[17] * 100) + '%') && dt.includes('Cohort average'));
 check('2-detail range wording (D19: coverage value-if only)', dt.includes('Coverage: value-if only') && dt.includes('none for the product range'));
 // --- V4 G3: position percentiles + 5 nearest tokened peers by TVL.
-check('2-detail position line (TVL, share, value-if ranks)', dt.includes('Position') && dt.includes('TVL above') && dt.includes('/178') && dt.includes('share #') && dt.includes('value-if #'));
+// V5 P4: the position line is plain percentiles with row counts, computed
+// from the data (TVL percentile = share at or below; 7-day change and age
+// are ranks from the smallest; share and value-if are ranks from the largest).
+function ordC(n) { return n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'); }
+function leC(list, v) { return list.filter((x) => x <= v).length; }
+const tvAll = R.rows.map((r) => r[3]);
+const cgAll = R.rows.filter((r) => r[4] !== null).map((r) => r[4]);
+const agAll = R.rows.filter((r) => r[5] !== null).map((r) => r[5]);
+const posExpect = 'TVL: ' + ordC(Math.round(leC(tvAll, d[3]) / R.rows.length * 100)) + ' percentile of ' + R.rows.length +
+  ' · 7-day change: ' + ordC(leC(cgAll, d[4])) + ' of ' + cgAll.length +
+  ' · age: ' + ordC(leC(agAll, d[5])) + ' of ' + agAll.length +
+  ' · share rank ' + (1 + R.rows.filter((r) => r[17] > d[17]).length) + ' of ' + R.rows.length +
+  ' · value-if rank ' + (1 + R.rows.filter((r) => r[18] > d[18]).length) + ' of ' + R.rows.length;
+check('2-detail position line (percentiles + ranks, from the data)', dt.includes(posExpect), posExpect);
+check('2-detail position definition is stated once', dt.includes('Position: TVL is a percentile') && dt.includes('ranks from the smallest') && dt.includes('ranks from the largest'));
 const peerRows = await page.$$eval('#detail table', (ts) => { const t = ts.find((x) => x.querySelectorAll('thead th').length === 5); return t ? [...t.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll('td')].map((d) => d.textContent.trim())) : []; });
 check('2-detail peers table has 5 rows', peerRows.length === 5, peerRows.length + ' rows');
 let peersOk = peerRows.length === 5;
@@ -220,6 +257,21 @@ check('2-detail peers note says peers do not set the value', dt.includes('Peers 
 // --- V4 G4: verdict/data pills carry a symbol (not colour alone); S tags boxed.
 const verdChipClass = await page.$eval('#rows tr td:nth-child(10) .chip', (e) => e.className);
 check('verdict pill carries a symbol class (not colour alone)', verdChipClass.split(' ').some((c) => ['vf', 'vm', 'vs'].includes(c)), verdChipClass);
+// --- V5 P1: verdict pills render distinct glyphs (not colour alone). FARM
+// is 0 at the default scenario, so read the glyphs at the aggressive one.
+await page.goto(URL + '#sc=2000~0.2~0.04~8');
+await page.waitForSelector('#rows tr');
+const glyphs = await page.evaluate(() => {
+  const out = {};
+  for (const [k, s] of [['FARM', '.vf'], ['MARGINAL', '.vm'], ['SKIP', '.vs']]) {
+    const el = document.querySelector('#rows tr td:nth-child(10) .chip' + s);
+    out[k] = el ? getComputedStyle(el, '::before').content : null;
+  }
+  return out;
+});
+check('verdict pills show distinct glyphs (● FARM, ◆ MARGINAL, ○ SKIP)', glyphs.FARM && glyphs.FARM.includes('●') && glyphs.MARGINAL && glyphs.MARGINAL.includes('◆') && glyphs.SKIP && glyphs.SKIP.includes('○'), JSON.stringify(glyphs));
+await page.goto(URL + '#detail=veda');
+await page.waitForFunction(() => !document.querySelector('#detail').hidden);
 check('data-check cells are pills (178 rows)', (await page.$$('#rows tr td:nth-child(9) .chip')).length === 178);
 check('snapshot figures in the plan carry a boxed S', (await page.$$('#detail .plan-table .stag')).length > 0);
 check('snapshot figures in the breakdown carry a boxed S', (await page.$$('#detail dl .stag')).length > 0);
@@ -229,6 +281,23 @@ const feesPct = (neV.breakeven * 100).toFixed(1) + '%';
 const netPct = (neV.breakevenNet * 100).toFixed(1) + '%';
 check('2-detail shows the two drop-share rows, no break-even label', dt.includes('Drop share that covers fees') && dt.includes('Drop share for net zero') && !/break-even/i.test(dt));
 check('2-detail drop-share rows match Node netEconomics (Veda)', dt.includes('Drop share that covers fees' + feesPct) && dt.includes('Drop share for net zero' + netPct), 'fees ' + feesPct + ' net-zero ' + netPct);
+// --- V5 Q2: sensitivity grid — net for drop share x ticket, live from the
+// same netEconomics; the current scenario cell is marked ●.
+function moneyC(v) { const s = v < 0 ? '-' : ''; const x = Math.abs(v); return s + (x >= 1000 ? fmt(x) : '$' + x.toFixed(2)); }
+const gridTables = await page.$$eval('#detail table', (ts) => { const t = ts.find((x) => { const h = x.querySelector('thead th'); return h && h.textContent.includes('Drop / ticket'); }); return t ? [...t.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll('td')].map((c) => c.textContent.trim())) : []; });
+let gridOk = gridTables.length === 3 && gridTables.every((r) => r.length === 4);
+for (let i = 0; i < 3; i++) {
+  const drop = [0.05, 0.10, 0.20][i];
+  if (gridTables[i][0] !== Math.round(drop * 100) + '%') gridOk = false;
+  for (let j = 0; j < 3; j++) {
+    const tk = [200, 500, 2000][j];
+    const g = M.netEconomics(d, { ticket: tk, drop: drop, tbill: SC.tbill, weeks: SC.weeks, valueOfTime: SC.valueOfTime });
+    const expect = (tk === SC.ticket && drop === SC.drop ? '● ' : '') + moneyC(g.net);
+    if (gridTables[i][j + 1] !== expect) gridOk = false;
+  }
+}
+check('2-detail sensitivity grid: 9 net values equal Node netEconomics, current cell marked', gridOk, JSON.stringify(gridTables));
+check('2-detail sensitivity grid current cell equals the Net row', gridTables[1] && gridTables[1][2] === '● ' + moneyC(neV.net), gridTables[1] ? gridTables[1][2] : 'no grid');
 // Net-zero identity for every row (Node): at the net-zero share the net is
 // zero within a cent; at the fees share the drop equals the fees.
 let beBad = 0, beDetail = '';
@@ -278,6 +347,33 @@ const namesMr = await page.$$eval('#rows tr td:nth-child(2)', (tds) => tds.map((
 const expectMr = R.rows.filter((a) => a[2] === 'Risk Curators' && nodeVerdict(a) === 'MARGINAL').map((a) => a[1]);
 check('screenshot story shows the MARGINAL + Risk Curators rows', namesMr.length === margRiskCount && expectMr.every((n) => namesMr.some((t) => t.startsWith(n))), namesMr.length + ' rows, expected ' + margRiskCount);
 check('screenshot story result count matches', (await page.textContent('#result-count')).includes(margRiskCount + ' of 178'));
+
+// --- V5 Q1: export — CSV and JSON of the filtered board equal the table.
+const ctx2 = await b.newContext({ acceptDownloads: true });
+const pg2 = await ctx2.newPage();
+pg2.on('pageerror', (e) => errors.push('export: ' + String(e)));
+await pg2.goto(URL + '#filter=Risk_Curators~~~~~MARGINAL');
+await pg2.waitForSelector('#rows tr');
+const expTable = await pg2.$$eval('#rows tr', (rs) => rs.map((r) => [...r.querySelectorAll('td')].map((td) => td.textContent.trim())));
+const [dlCsv] = await Promise.all([pg2.waitForEvent('download', { timeout: 10000 }), pg2.click('#exp-csv')]);
+const csvPath = '/tmp/v5-consistency-export.csv';
+await dlCsv.saveAs(csvPath);
+const csvLines = readFileSync(csvPath, 'utf8').split('\n');
+const csvMeta = csvLines.slice(0, 9);
+const csvHeader = csvLines[9];
+const csvData = csvLines.slice(10).filter((l) => l.trim());
+let csvOk = csvMeta.some((l) => l.includes('snapshot: ' + R.as_of)) && csvMeta.some((l) => l.includes('model: M2+S3')) && csvMeta.some((l) => l.includes('seal: ' + R.seal)) && csvHeader === 'rank,slug,name,category,tvl,valueIf,implied,share,change7d,dataCheck,verdict,netPerHour' && csvData.length === expTable.length;
+for (let i = 0; i < Math.min(5, expTable.length) && csvOk; i++) {
+  const cells = csvData[i].split(',');
+  if (cells[0] !== expTable[i][0] || cells[2] !== expTable[i][1].replace(' ★', '')) csvOk = false;
+}
+check('export CSV: metadata block + header + rows equal the filtered table', csvOk, csvData.length + ' rows, table ' + expTable.length);
+const [dlJson] = await Promise.all([pg2.waitForEvent('download', { timeout: 10000 }), pg2.click('#exp-json')]);
+const jsonPath = '/tmp/v5-consistency-export.json';
+await dlJson.saveAs(jsonPath);
+const expJson = JSON.parse(readFileSync(jsonPath, 'utf8'));
+check('export JSON: metadata block + columns + rows equal the filtered table', expJson.meta && expJson.meta.snapshot === R.as_of && expJson.meta.model === 'M2+S3' && expJson.meta.seal === R.seal && Array.isArray(expJson.columns) && expJson.columns.length === 12 && expJson.rows.length === expTable.length && String(expJson.rows[0][0]) === expTable[0][0], expJson.rows.length + ' rows');
+await ctx2.close();
 
 // --- A1: every typed number in 00-for-the-judge.md matches data.js.
 const judge = readFileSync(OUT + '/dashboard/00-for-the-judge.md', 'utf8');

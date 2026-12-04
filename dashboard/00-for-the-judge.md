@@ -5,11 +5,11 @@
 ## The three numbers
 
 - `model.js` — value if launches: ln(v) = a + b * ln(TVL/$100M), OLS on 128 tokens; b = 0.52. Share: logistic on 442 protocols (years, ln TVL, growth), the share of comparables that record a token, counting protocols that record no token as zero. Implied value = value × share. Range = value-if range × share; coverage measured for the value-if range only (50% stated, 56% walk-forward); no coverage was measured for the product range itself.
-- `app.js` — rendering only; numbers come from `data.js`; plans from `model.js`.
+- `app.js` renders; numbers from `data.js`.
 
 ## Live vs recorded
 
-Live: value ladder M1–M2 (leave-one-out + walk-forward), share refit, 178-row recompute, coverage. Recorded, marked †: M0 and M3–M6 from tools/v2-audit.mjs bc5563ec (M3–M6 code does not fit the dossier); share ladder S0–S5, CV and walk-forward, from tools/v2b-share.mjs cbae76ad.
+Live: value ladder M1–M2 (leave-one-out + walk-forward), share refit, 178-row recompute, coverage. Recorded, marked †: M0 and M3–M6 from tools/v2-audit.mjs bc5563ec (code does not fit); share ladder S0–S5, CV and walk-forward, from tools/v2b-share.mjs cbae76ad.
 
 ## Funnel
 

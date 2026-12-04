@@ -7,8 +7,9 @@
 // 2-detail.png: detail of Veda, rank 2 — the highest-ranked row with data
 //   check "complete" in the top 15 and no disclosure (V2-B1 rule: a detail
 //   screenshot must not feature a row whose disclosure says its token already
-//   trades). Clipped 16px below the net-economics list, deliberately above
-//   the prev/next nav, so the whole plan and both drop-share rows show.
+//   trades). Clipped 16px below the taller of the two detail columns, so the
+//   whole plan, both drop-share rows and the sensitivity grid show (V5);
+//   the prev/next nav is deliberately cropped.
 // 3-filtered.png: verdict MARGINAL + category Risk Curators (25 rows) at the
 //   default scenario; scrolled so the scenario controls stay visible at the
 //   top, clipped to the bottom of the last filtered row that fits whole
@@ -53,13 +54,15 @@ await page.waitForFunction(() => !document.querySelector('#detail').hidden);
 await page.evaluate(() => document.querySelector('#detail').scrollIntoView());
 await page.waitForTimeout(200);
 const detailClip = await page.evaluate(() => {
-  const dls = document.querySelectorAll('#detail dl');
-  const bottom = Math.ceil(dls[dls.length - 1].getBoundingClientRect().bottom) + 16;
+  // V5: clip below the sensitivity grid (the last block in the right column),
+  // not below the net-economics list — the grid must show in 2-detail.
+  const cols = [...document.querySelectorAll('#detail .detail-grid > div')];
+  const bottom = Math.ceil(Math.max(...cols.map((c) => c.getBoundingClientRect().bottom))) + 16;
   return { bottom };
 });
-if (detailClip.bottom > 1440) throw new Error('2-detail: net-economics list ends at ' + detailClip.bottom + 'px, past the 1440 frame');
+if (detailClip.bottom > 1440) throw new Error('2-detail: detail ends at ' + detailClip.bottom + 'px, past the 1440 frame');
 await page.screenshot({ path: join(shots, '2-detail.png'), clip: { x: 0, y: 0, width: 1440, height: detailClip.bottom } });
-console.log('2-detail: clip height ' + detailClip.bottom + ' (net-economics + 16px margin, nav deliberately cropped)');
+console.log('2-detail: clip height ' + detailClip.bottom + ' (detail + grid + 16px margin, nav deliberately cropped)');
 
 await page.setViewportSize({ width: 1440, height: 1440 });
 await page.goto(page_url + '#filter=Risk_Curators~~~~~MARGINAL');

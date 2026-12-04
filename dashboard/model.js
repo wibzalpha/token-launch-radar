@@ -8,6 +8,8 @@
   var WORD_RE = /\b(wrapped|staked|staking)\b/i;
   var VERSION_RE = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
   function sortedNums(a) { return a.slice().sort(function (x, y) { return x - y; }); }
+  function r4(x) { return Math.round(x * 10000) / 10000; }
+  function fmtT(t, vs) { return t.replace(/~(\d+)~/g, function (m, i) { return vs[+i]; }); }
   function median(a) {
     var s = sortedNums(a);
     if (!s.length) return null;
@@ -140,20 +142,18 @@
     return M.map(function (row, i) { return row[n] / M[i][i]; });
   }
   function shareX(r, stage, medY) {
-    var x = [1];
-    if (stage >= 1) x.push(r.ageDays !== null ? r.ageDays / 365.25 : medY);
-    if (stage >= 2) x.push(Math.log(r.tvl / 1e8));
-    if (stage >= 3) x.push(r.chg === null ? 0 : Math.max(-50, Math.min(100, r.chg)) / 100);
+    var x = [1], v = [0, r.ageDays !== null ? r.ageDays / 365.25 : medY, Math.log(r.tvl / 1e8), r.chg === null ? 0 : Math.max(-50, Math.min(100, r.chg)) / 100];
+    for (var s = 1; s <= stage; s++) x.push(v[s]);
     return x;
   }
   function fitShare(train, stage) {
     var medY = median(train.filter(function (r) { return r.ageDays !== null; }).map(function (r) { return r.ageDays / 365.25; })) || 1;
     var X = train.map(function (r) { return shareX(r, stage, medY); });
-    var p = X[0].length, beta = [], a, i;
+    var p = X[0].length, beta = [], a, b, i;
     for (a = 0; a < p; a++) beta.push(0);
     for (var it = 0; it < 25; it++) {
       var H = [], g = [];
-      for (a = 0; a < p; a++) { H.push([]); for (var b = 0; b < p; b++) H[a].push(0); g.push(0); }
+      for (a = 0; a < p; a++) { H.push(Array(p).fill(0)); g.push(0); }
       for (i = 0; i < X.length; i++) {
         var z = 0; for (a = 0; a < p; a++) z += X[i][a] * beta[a];
         var pr = sigmoid(z), w = Math.max(1e-6, Math.min(0.25, pr * (1 - pr))), e = train[i].y - pr;
@@ -186,10 +186,10 @@
       if (t >= 0 && t < bestTier) { bestTier = t; best = sorted[i]; }
     }
     if (best) {
-      if (sorted.length === 1) return { chain: best, why: 'its only listed chain', byTier: false };
-      return { chain: best, why: 'cheapest-fee chain of its listed chains', byTier: true };
+      if (sorted.length === 1) return { chain: best, why: T.plan.whyOnly, byTier: false };
+      return { chain: best, why: T.plan.whyCheapest, byTier: true };
     }
-    return { chain: sorted[0] || 'Ethereum', why: 'no listed chain is in the fee-tier table, so the first alphabetically is used', byTier: false };
+    return { chain: sorted[0] || 'Ethereum', why: T.plan.whyFirst, byTier: false };
   }
   // Fee tier: A = first 10 chains, B = next 10, C = the rest (assumption).
   function feeTierOf(chain, T) {
@@ -205,17 +205,15 @@
     return fmtUsd(n);
   }
   function capitalTier(rank) {
-    if (rank <= 20) return { range: '$500–$2,000', first: '$500' };
-    if (rank <= 60) return { range: '$200–$500', first: '$200' };
-    if (rank <= 120) return { range: '$100–$300', first: '$100' };
+    var t = [[20, '$500–$2,000', '$500'], [60, '$200–$500', '$200'], [120, '$100–$300', '$100']];
+    for (var i = 0; i < 3; i++) if (rank <= t[i][0]) return { range: t[i][1], first: t[i][2] };
     return { range: '$50–$150', first: '$50' };
   }
-  function whyNow(row, asOf) {
-    var chg = row.chg === null ? 'no 7-day TVL change in the snapshot' :
-      'TVL ' + (row.chg >= 0 ? '+' : '') + row.chg.toFixed(1) + '% S in 7 days';
-    var age = row.ageDays === null ? 'listing date unknown, so age is not known' :
-      'tracked since ' + row.listed + ' (' + row.ageDays + 'd S)' +
-      (row.listed === '2025-05-20' ? ' — this date is a bulk-onboarding date for a cohort of protocols, so the age is low-confidence' : '');
+  function whyNow(row, asOf, T) {
+    var chg = row.chg === null ? T.plan.whyChgNone :
+      fmtT(T.plan.whyChg, [(row.chg >= 0 ? '+' : '') + row.chg.toFixed(1)]);
+    var age = row.ageDays === null ? T.plan.whyAgeNone :
+      fmtT(T.plan.whyAge, [row.listed, row.ageDays, row.listed === '2025-05-20' ? T.plan.whyCohort : '']);
     return chg + '; ' + age + '.';
   }
   // p5: 5th percentile of the board rows' 7-day changes (buildBoard).
@@ -234,18 +232,17 @@
       steps.push(action);
       plan.push([action, cost, mins, wait]);
     }
-    var caveat = sc.byTier ? ' First check liquidity on this chain: the snapshot lists chains, not per-chain TVL.' : '';
-    add('Start with ' + row.name + ' on ' + (T.chainDisplay[sc.chain] || sc.chain) + ': ' + sc.why + '.' + caveat, 0, setup, 0);
-    add('Set aside ' + cap.range + ' test capital for a ' + fmtPlanUsd(row.tvl) + ' S TVL protocol. Keep the rest in your wallet until the first step clears.', 0, 5, 0);
+    var caveat = sc.byTier ? T.plan.caveat : '';
+    add(fmtT(T.plan.start, [row.name, T.chainDisplay[sc.chain] || sc.chain, sc.why, caveat]), 0, setup, 0);
+    add(fmtT(T.plan.setAside, [cap.range, fmtPlanUsd(row.tvl)]), 0, 5, 0);
     for (var a = 0; a < 3; a++) {
       var act = fam[2][a];
       add(act[2].replace('{first}', cap.first), act[0], a === 0 ? 15 : 10, act[1]);
     }
-    var chg = row.chg === null ? 'No 7-day TVL change in the snapshot, so watch for any new movement.' :
-      '7-day change ' + (row.chg >= 0 ? '+' : '') + row.chg.toFixed(1) + '% S: look for a reversal or a continuation.';
-    add('Check the position weekly: watch ' + fam[4] + '. ' + chg + ' Checking costs no transaction.', 0, fam[1] * weeks, weeks);
-    add('Exit if TVL falls below ' + fmtPlanUsd(exitTvl) + ' S or the 7-day change drops below ' + p5.toFixed(1) + '% S (5th percentile of the board). Main risks for a ' + fam[0] + ' protocol: ' + fam[3] + '.', 1, 10, 0);
-    add('Why now: ' + whyNow(row, asOf) + ' ' + T.noClaim, 0, 10, 0);
+    var chg = row.chg === null ? T.plan.chgNone : fmtT(T.plan.chgSome, [(row.chg >= 0 ? '+' : '') + row.chg.toFixed(1)]);
+    add(fmtT(T.plan.weekly, [fam[4], chg]), 0, fam[1] * weeks, weeks);
+    add(fmtT(T.plan.exit, [fmtPlanUsd(exitTvl), p5.toFixed(1), fam[0], fam[3]]), 1, 10, 0);
+    add('Why now: ' + whyNow(row, asOf, T) + ' ' + T.noClaim, 0, 10, 0);
     var feeTotal = 0, minsTotal = 0;
     for (var i = 0; i < plan.length; i++) { feeTotal += plan[i][1]; minsTotal += plan[i][2]; }
     feeTotal = Math.round(feeTotal * 100) / 100;
@@ -268,8 +265,9 @@
     var verdict = netPerHour >= vot ? 'FARM' : net > 0 ? 'MARGINAL' : 'SKIP';
     // Two drop shares, in plain words: one whose drop covers the fees
     // alone, one whose drop covers the fees plus the T-bill forgone.
-    var breakeven = fees * (tvl + ticket) / (valueIf * ticket);
-    var breakevenNet = (fees + forgone) * (tvl + ticket) / (valueIf * ticket);
+    var k = (tvl + ticket) / (valueIf * ticket);
+    var breakeven = fees * k;
+    var breakevenNet = (fees + forgone) * k;
     return { drop: drop, fees: fees, forgone: forgone, net: net, hours: hours,
       netPerHour: netPerHour, verdict: verdict, breakeven: breakeven, breakevenNet: breakevenNet };
   }
@@ -334,12 +332,12 @@
       if (q.listed_at === params.cohortDate) { reasons.push('age-low-confidence'); flags.push('age-low-confidence'); }
       if (watchlist[q.slug]) flags.push('watchlist');
       var chains = (q.chains || []).slice().sort();
-      var share = Math.round(shareOf(shareFit, { tvl: q.tvl_usd, ageDays: (ageKnown && q.listed_at !== params.cohortDate) ? ageDays : null, chg: chg, nchains: chains.length, category: q.category }) * 10000) / 10000;
+      var share = r4(shareOf(shareFit, { tvl: q.tvl_usd, ageDays: (ageKnown && q.listed_at !== params.cohortDate) ? ageDays : null, chg: chg, nchains: chains.length, category: q.category }));
       // Implied value = value if launches x share (D18); range = value-if range x share (D19).
       var implied = Math.max(1, Math.round(valueIf * share));
       var low = Math.max(1, Math.round(vLow * share));
       var high = Math.max(implied, Math.round(vHigh * share));
-      var ratio = Math.round((valueIf / q.tvl_usd) * 10000) / 10000;
+      var ratio = r4(valueIf / q.tvl_usd);
       var dataLabel = reasons.length ? reasons.map(function (x) { return T.dataWords[x] || x; }).join(' + ') : 'complete';
       scored.push({
         slug: q.slug, name: q.name, category: q.category, tvl: q.tvl_usd, chg: chg,
@@ -354,10 +352,11 @@
       if (b.tvl !== a.tvl) return b.tvl - a.tvl;
       return a.slug < b.slug ? -1 : (a.slug > b.slug ? 1 : 0);
     });
-    var chgVals = scored.map(function (x) { return x.chg; }).filter(function (v) { return v !== null; }).sort(function (a, b) { return a - b; });
+    var chgVals = sortedNums(scored.map(function (x) { return x.chg; }).filter(function (v) { return v !== null; }));
     var p5Change = quantile(chgVals, 0.05);
     var bootRows = scored.map(function (row) { return { tvl: row.tvl, ageDays: (row.ageDays !== null && row.listed !== params.cohortDate) ? row.ageDays : null, chg: row.chg, nchains: row.chains.length, category: row.category }; });
     var boot = params.bootFn ? params.bootFn(shareRows, bootRows) : scored.map(function (row) { return [row.share, row.share]; });
+    var wl = scored.filter(function (x) { return x.flags.indexOf('watchlist') >= 0; }).length;
     var rows = [], radarRows = [];
     for (var r = 0; r < scored.length; r++) {
       var row = scored[r];
@@ -365,7 +364,7 @@
       var plan = params.stepsFn(row, snapshot.as_of, p5Change, T);
       row.steps = plan.steps;
       rows.push({ slug: row.slug, name: row.name, rank: row.rank, implied_value_usd: row.implied, farm_steps: row.steps });
-      radarRows.push([row.slug, row.name, row.category, row.tvl, row.chg, row.ageDays, row.implied, row.low, row.high, row.data, row.flags.join(','), row.ratio, row.reasons.join(','), row.steps, plan.effort, row.chains.length, row.chains.slice().sort(), row.share, row.valueIf, row.vLow, row.vHigh, Math.round(boot[r][0] * 10000) / 10000, Math.round(boot[r][1] * 10000) / 10000, plan.plan, plan.meta]);
+      radarRows.push([row.slug, row.name, row.category, row.tvl, row.chg, row.ageDays, row.implied, row.low, row.high, row.data, row.flags.join(','), row.ratio, row.reasons.join(','), row.steps, plan.effort, row.chains.length, row.chains.slice().sort(), row.share, row.valueIf, row.vLow, row.vHigh, r4(boot[r][0]), r4(boot[r][1]), plan.plan, plan.meta]);
     }
     var heldRows = [];
     for (var h = 0; h < held.length; h++) heldRows.push([held[h].slug, held[h].name, held[h].category, held[h].tvl_usd]);
@@ -393,8 +392,8 @@
         counts: {
           protocols: protocols.length, watchlist: snapshot.watchlist.length,
           board: rows.length,
-          watchlistOnBoard: scored.filter(function (x) { return x.flags.indexOf('watchlist') >= 0; }).length,
-          outsideWatchlist: scored.filter(function (x) { return x.flags.indexOf('watchlist') < 0; }).length,
+          watchlistOnBoard: wl,
+          outsideWatchlist: rows.length - wl,
           tokSet: tokSet,
           excluded: excluded, heldOut: heldRows.length
         },
