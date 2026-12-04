@@ -5,6 +5,10 @@
   var R = window.RADAR;
   var fmt = window.RadarModel.fmtUsd;
   var $ = function (id) { return document.getElementById(id); };
+  var th = $('theme'), D = document.documentElement;
+  function st(t) { try { localStorage.theme = t; } catch (e) { } D.style.colorScheme = t; }
+  th.onclick = function () { var c = D.style.colorScheme; st(c === 'dark' ? 'light' : c === 'light' ? 'dark' : matchMedia('(prefers-color-scheme:dark)').matches ? 'light' : 'dark'); };
+  try { st(localStorage.theme || ''); } catch (e) { }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   // S tag: a snapshot figure carries " S" (e.g. "$2.75B S", "-2.2% S", "(543d S)", "632d S").
   // In rendered text the S is boxed so "% S:" never reads as a label.
@@ -37,7 +41,7 @@
   var bkCounts = [c.watchlistOnBoard, c.outsideWatchlist, c.heldOut, tokValid, c.tokSet - tokValid, ex.category, ex.version, ex.word, ex.exchange];
   var bk = R.acctMeta.map(function (m, i) { return [bkCounts[i], m[0], m[1]]; });
   var bx = 0, bsum = 0;
-  var rects = bk.map(function (b) { var r = '<rect x="' + bx + '" y="0" width="' + b[0] + '" height="20" fill="' + b[2] + '"/>'; bx += b[0]; bsum += b[0]; return r; }).join('');
+  var rects = bk.map(function (b) { var r = '<rect x="' + bx + '" y="0" width="' + b[0] + '" height="20" style="fill:' + b[2] + '"/>'; bx += b[0]; bsum += b[0]; return r; }).join('');
   function acctItem(b) { return '<span style="color:' + b[2] + '">■</span> ' + b[0] + ' ' + b[1]; }
   var acctLegend = bk.slice(0, 5).map(acctItem).join(' · ');
   var screenLegend = bk.slice(5).map(acctItem).join(' · ');
@@ -126,7 +130,7 @@
     var a = 99, b = -99, c = 99, d = -99;
     ft.forEach(function (t) { var x = Math.log10(t[0]), y = Math.log10(t[1]); if (x < a) a = x; if (x > b) b = x; if (y < c) c = y; if (y > d) d = y; });
     var x0 = Math.floor(a), x1 = Math.ceil(b), y0 = Math.floor(c), y1 = Math.ceil(d);
-    var W = 1100, H = 200, L = 52, B = 34, T = 8, Rr = 8;
+    var W = 1100, H = 130, L = 52, B = 34, T = 8, Rr = 8;
     function X(v) { return L + (v - x0) / (x1 - x0) * (W - L - Rr); }
     function Y(v) { return H - B - (v - y0) / (y1 - y0) * (H - T - B); }
     function F(v) { return v.toFixed(1); }
@@ -144,7 +148,7 @@
       if (e >= x0 && e <= x1) ax += '<line x1="' + F(X(e)) + '" y1="' + (H - B) + '" x2="' + F(X(e)) + '" y2="' + (H - B + 4) + '"/><text x="' + F(X(e)) + '" y="' + (H - B + 16) + '" text-anchor="' + (e === x1 ? 'end' : 'middle') + '">' + tick(e) + '</text>';
       if (e > y0 && e <= y1) ax += '<line x1="' + (L - 4) + '" y1="' + F(Y(e)) + '" x2="' + L + '" y2="' + F(Y(e)) + '"/><text x="' + (L - 8) + '" y="' + F(Y(e) + 3) + '" text-anchor="end">' + tick(e) + '</text>';
     }
-    var dots = ft.map(function (t) { return '<circle cx="' + F(X(Math.log10(t[0]))) + '" cy="' + F(Y(Math.log10(t[1]))) + '" r="2.5" fill="#1565c0"/>'; }).join('');
+    var dots = ft.map(function (t) { return '<circle cx="' + F(X(Math.log10(t[0]))) + '" cy="' + F(Y(Math.log10(t[1]))) + '" r="2.5" style="fill:var(--dot)"/>'; }).join('');
     var ranked = R.rows.map(function (a) { return '<circle cx="' + F(X(Math.log10(a[3]))) + '" cy="' + F(Y(curve(a[3], 0))) + '" r="2" fill="none" stroke="currentColor"/>'; }).join('');
     $('chart').innerHTML = fmtT(R.chartTpl, [ax, W / 2, H - 2, up.join(' ') + ' ' + dn.reverse().join(' '), cv.join(' '), dots, ranked]);
   }
@@ -221,6 +225,7 @@
     if (k === 'data') return a[9];
     if (k === 'verdict') return a._verd || '';
     if (k === 'nethour') return a._nph === undefined ? -1e9 : a._nph;
+    if (k === 'breakeven') return a._ne === undefined ? -1e9 : a._ne.breakevenNet;
     var v = a[SORT_IDX[k]];
     return v === null ? -1e9 : v;
   }
@@ -246,7 +251,7 @@
       return TR([N(rank), '<td><a href="#detail=' + a[0] + '">' + esc(a[1]) + '</a>' +
         (a[10].indexOf('watchlist') >= 0 ? ' ★' : '') + '</td>', C(esc(a[2])),
         N(fmt(a[3])), N(fmt(a[18])), N(fmt(a[6]) + bar(a)), N(sharePct(a)),
-        N(pct(a[4])), C('<span class="chip">' + esc(a[9]) + '</span>'), C('<span class="chip v' + (a._verd || '?')[0].toLowerCase() + '">' + esc(a._verd || '') + '</span>'), N(a._nph === undefined ? '' : nphFmt(a._nph))]);
+        N(pct(a[4])), C('<span class="chip">' + esc(a[9]) + '</span>'), C('<span class="chip v' + (a._verd || '?')[0].toLowerCase() + '">' + esc(a._verd || '') + '</span>'), N(a._nph === undefined ? '' : nphFmt(a._nph)), N(a._ne === undefined ? '' : (a._ne.breakevenNet * 100).toFixed(1) + '%')]);
     }).join('');
     $('noshow').hidden = list.length > 0;
     $('result-count').textContent = list.length + ' of ' + R.rows.length + ' rows';
@@ -302,7 +307,7 @@
     var sc = state.sc;
     // The skeleton lives in data.js (R.detailTpl); only values are computed
     // here. The plan table and the S legend stay in app.js (check A2).
-    var peersHtml = near.map(function (p) { var t = p.t; return TR([C(esc(t[7])), N(fmt(t[0])), N(fmt(t[1])), N((t[1] / t[0]).toFixed(2)), N(fmt(M.predictSize(R.fit, t[0])))]); }).join('');
+    var peersHtml = near.map(function (p) { var t = p.t; return TR([C(esc(t[7]) + (t[8] ? ' (' + esc(t[8]) + ')' : '')), N(fmt(t[0])), N(fmt(t[1])), N((t[1] / t[0]).toFixed(2)), N(fmt(M.predictSize(R.fit, t[0])))]); }).join('');
     var planHtml = '<div class="tablewrap"><table class="plan-table"><thead><tr><th>#</th><th>Action</th><th>Assumed cost</th><th>Assumed time</th></tr></thead><tbody>' +
       plan.map(function (s, k) { return TR([N(k + 1), C(esc(s[0])), N(costFmt(s[1])), N(timeFmt(s[2], s[3]))]); }).join('') +
       TR([C(''), C('<b>Total</b>'), N('<b>$' + meta[7].toFixed(2) + '</b>'), N('<b>' + (meta[8] + 5) + ' min + ' + waitTotal + ' wk</b>')]) +
@@ -357,6 +362,7 @@
   function renderChips() {
     $('chips').innerHTML = chips([['', 'All ' + R.rows.length], ['FARM', 'FARM ' + vCounts.FARM], ['MARGINAL', 'MARGINAL ' + vCounts.MARGINAL], ['SKIP', 'SKIP ' + vCounts.SKIP]], state.verdict, 'v') + ' Tier: ' + chips([['', 'All'], ['watchlist', 'Watchlist'], ['early', 'Early'], ['offlist', 'Off-list']], state.tier, 't') + ' Sort: ' + chips([['rank', 'Rank'], ['nethour', 'Net/hour'], ['share', 'Share']], state.sort, 's');
   }
+  function vc(tk, d, s) { var c = [0, 0, 0]; for (var i = 0; i < R.rows.length; i++) { var v = M.netEconomics(R.rows[i], { ticket: tk, drop: d, tbill: s.tbill, weeks: s.weeks }).verdict; c['FMS'.indexOf(v[0])]++; } return 'F' + c[0] + ' M' + c[1] + ' S' + c[2]; }
   function recompute() {
     var t0 = performance.now();
     vCounts = { FARM: 0, MARGINAL: 0, SKIP: 0 };
@@ -369,6 +375,7 @@
     renderChips();
     var sc = state.sc;
     $('scenario-line').textContent = 'What-if: $' + sc.ticket + ' ticket, ' + Math.round(sc.drop * 100) + '% drop, ' + Math.round(sc.tbill * 100) + '% T-bill, ' + sc.weeks + ' weeks. FARM ' + vCounts.FARM + ': ' + vCounts.FARM + ' rows clear $' + sc.valueOfTime + '/hour here. Verdicts apply only if a token launches.';
+    $('vmatrix').innerHTML = 'Counts by ticket x drop. What-if only if a token launches; defaults unchanged.<table>' + TH(['Drop'].concat(SC.tickets.map(function(t){return '$'+t;}))) + SC.drops.map(function(d){return TR([C(Math.round(d*100)+'%')].concat(SC.tickets.map(function(tk){return N((tk===sc.ticket&&d===sc.drop?'● ':'')+vc(tk,d,sc));})));}).join('') + '</table>';
     var best = R.rows.slice().sort(function (a, b) { return b._nph - a._nph; }).slice(0, 3);
     $('best').innerHTML = '<b>Best here:</b> ' + (best[0]._nph > 0 ? best.map(function (r) { return '<a href="#detail=' + r[0] + '">' + esc(r[1]) + '</a> ' + r._verd + ' ' + money(r._nph) + '/h'; }).join(' · ') : R.bestNone);
   }
@@ -421,12 +428,12 @@
   // Q1 export: the filtered board as CSV or JSON, with a metadata block
   // (snapshot, model, seal, scenario, filter). Blob download works from
   // file:// (verified in tools/verify-ui.mjs).
-  var EXP_KEYS = ['rank', 'slug', 'name', 'category', 'tvl', 'valueIf', 'implied', 'share', 'change7d', 'dataCheck', 'verdict', 'netPerHour'];
+  var EXP_KEYS = ['rank', 'slug', 'name', 'category', 'tvl', 'valueIf', 'implied', 'share', 'change7d', 'dataCheck', 'verdict', 'netPerHour', 'netZeroDrop'];
   function csvEsc(v) { var s = String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
   function doExport(fmt) {
     var sc = state.sc;
     var data = sorted(filtered()).map(function (a) {
-      return [R.rows.indexOf(a) + 1, a[0], a[1], a[2], a[3], a[18], a[6], a[17], a[4], a[9], a._verd, a._nph === undefined ? null : Math.round(a._nph * 100) / 100];
+      return [R.rows.indexOf(a) + 1, a[0], a[1], a[2], a[3], a[18], a[6], a[17], a[4], a[9], a._verd, a._nph === undefined ? null : Math.round(a._nph * 100) / 100, a._ne === undefined ? null : Math.round(a._ne.breakevenNet * 1000) / 10];
     });
     var meta = [['snapshot', R.as_of], ['model', R.modelVersion], ['seal', R.seal], ['ticket', sc.ticket], ['drop', sc.drop], ['tbill', sc.tbill], ['weeks', sc.weeks], ['valueOfTime', sc.valueOfTime], ['filter', location.hash || 'none']];
     var text, name;

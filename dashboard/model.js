@@ -71,7 +71,7 @@
       if (!tok.mcaps.length || tok.maxTvl <= 0 || !tok.row) continue;
       var listed = parseDay(tok.row.listed_at);
       out.push({ name: tok.row.name, slug: tok.row.slug, category: tok.row.category,
-        mcap: median(tok.mcaps), tvl: tok.maxTvl,
+        mcap: median(tok.mcaps), tvl: tok.maxTvl, symbol: tok.row.symbol,
         ageDays: listed !== null && asOf !== null ? asOf - listed : null,
         chg: (typeof tok.row.change_7d === 'number' ? tok.row.change_7d : null),
         nchains: (tok.row.chains || []).length });
@@ -375,7 +375,7 @@
       tokened.push([tp.name, tp.category, tp.tvl_usd, (typeof tp.mcap_usd === 'number' && tp.mcap_usd > 0) ? Math.round(tp.mcap_usd) : null]);
     }
     tokened.sort(function (a, b) { return b[2] - a[2] || (a[0] < b[0] ? -1 : 1); });
-    var fitTokens = tokens.map(function (t) { return [t.tvl, t.mcap, t.ageDays, t.slug, t.category, t.chg, t.nchains, t.name]; });
+    var fitTokens = tokens.map(function (t) { return [t.tvl, t.mcap, t.ageDays, t.slug, t.category, t.chg, t.nchains, t.name, t.symbol]; });
     var shareTokens = shareRows.map(function (r) { return [r.tvl, r.ageDays, r.chg, r.nchains, r.category, r.y, r.listed, r.slug]; });
     return {
       rows: rows,

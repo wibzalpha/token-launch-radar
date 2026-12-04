@@ -8,6 +8,7 @@
 </head>
 <body>
 <header>
+<button id="theme">Dark/light</button>
 <h1>Token Launch Radar</h1>
 <p class="promise">Protocols that record no token, ranked by value if launches × share of comparables.</p>
 <p class="muted">Snapshot <span id="asof"></span> · <span id="floor"></span> TVL · <span id="counts"></span></p>
@@ -40,6 +41,7 @@
 <div class="sc" aria-label="Scenario (what-if)"><select id="sc-ticket" aria-label="Ticket"></select><select id="sc-drop" aria-label="Drop share"></select><select id="sc-tbill" aria-label="T-bill rate"></select><select id="sc-weeks" aria-label="Horizon"></select></div>
 <p id="chips" role="group" aria-label="Filters"></p>
 <p id="scenario-line" class="muted"></p>
+<div id="vmatrix"></div>
 <p id="best"></p>
 </section>
 <section id="detail" class="card detail" hidden aria-live="polite"></section>

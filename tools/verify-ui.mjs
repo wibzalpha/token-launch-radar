@@ -36,21 +36,21 @@ check('funnel numbers match data', ['758', '416', '342', '144', '20', '178'].eve
 check('watchlist coverage 40/40 shown', (await page.textContent('#coverage')).includes('40/40'));
 check('Top-10 strip removed (cut 1)', (await page.$$('.topcard')).length === 0);
 check('board has a Value if launches column', (await page.$$eval('thead button', (bs) => bs.map((b) => b.textContent))).includes('Value if launches'));
-check('board has Verdict and Net/hour columns', (await page.$$eval('thead button', (bs) => bs.map((b) => b.textContent))).includes('Verdict') && (await page.$$eval('thead button', (bs) => bs.map((b) => b.textContent))).includes('Net/hour'));
+check('board has Verdict, Net/hour and Net-zero drop columns', (await page.$$eval('thead button', (bs) => bs.map((b) => b.textContent))).includes('Verdict') && (await page.$$eval('thead button', (bs) => bs.map((b) => b.textContent))).includes('Net/hour') && (await page.$$eval('thead button', (bs) => bs.map((b) => b.textContent))).includes('Net-zero drop'));
 check('first board row shows value-if $90M and implied $66M', (await page.$eval('#rows tr:first-child', (e) => e.textContent)).includes('$90M') && (await page.$eval('#rows tr:first-child', (e) => e.textContent)).includes('$66M'));
 // --- V5 P2/Q1: star legend by the tabs, export buttons in the controls row.
 check('star legend by the tabs names the watchlist count', (await page.textContent('#star-legend')).includes('★ = on the sealed watchlist (' + R.counts.watchlist + ')'));
 check('export buttons are visible in the controls row', await page.$eval('#exp-csv', (e) => e.offsetParent !== null) && await page.$eval('#exp-json', (e) => e.offsetParent !== null));
 // --- V4 G1/G2: accounting bar and size-curve chart render live.
 check('accounting bar has 9 buckets summing to 758', (await page.$$('#acct svg rect')).length === 9 && (await page.$eval('#acct', (e) => e.textContent)).includes('758 of 758'));
-check('size-curve chart has 128 dots, curve, band and caption', (await page.$$('#chart svg circle[fill="#1565c0"]')).length === 128 && (await page.$$('#chart svg polyline')).length === 1 && (await page.$$('#chart svg polygon')).length === 1 && (await page.$eval('#chart', (e) => e.textContent)).includes('Both axes are log scales'));
+check('size-curve chart has 128 dots, curve, band and caption', (await page.$$('#chart svg circle:not([fill="none"])')).length === 128 && (await page.$$('#chart svg polyline')).length === 1 && (await page.$$('#chart svg polygon')).length === 1 && (await page.$eval('#chart', (e) => e.textContent)).includes('Both axes are log scales'));
 // --- V4 G4: pills with symbols, tabular numerals.
 const verdClass = await page.$eval('#rows tr td:nth-child(10) .chip', (e) => e.className);
 check('verdict pill carries a symbol class', verdClass.split(' ').some((c) => ['vf', 'vm', 'vs'].includes(c)), verdClass);
 check('board numbers use tabular numerals', (await page.$eval('#rows tr td.num', (e) => getComputedStyle(e).fontVariantNumeric)) === 'tabular-nums');
 
 // Sort every column: click each header button, check the rows are ordered by that key.
-const sortKeys = ['rank', 'name', 'category', 'tvl', 'valueif', 'implied', 'share', 'chg', 'data', 'verdict', 'nethour'];
+const sortKeys = ['rank', 'name', 'category', 'tvl', 'valueif', 'implied', 'share', 'chg', 'data', 'verdict', 'nethour', 'breakeven'];
 for (const k of sortKeys) {
   await page.click('thead button[data-sort="' + k + '"]');
   await page.waitForTimeout(80);
@@ -231,12 +231,12 @@ const [dlCsv] = await Promise.all([pgExp.waitForEvent('download', { timeout: 100
 const csvPath = '/tmp/v5-verify-export.csv';
 await dlCsv.saveAs(csvPath);
 const csvLines = readFileSync(csvPath, 'utf8').split('\n');
-check('export CSV downloads with metadata + header + the filtered rows', csvLines[0].includes('# snapshot: ' + R.as_of) && csvLines[9] === 'rank,slug,name,category,tvl,valueIf,implied,share,change7d,dataCheck,verdict,netPerHour' && csvLines.slice(10).filter((l) => l.trim()).length === expRows, csvLines.slice(10).filter((l) => l.trim()).length + ' rows, table ' + expRows);
+check('export CSV downloads with metadata + header + the filtered rows', csvLines[0].includes('# snapshot: ' + R.as_of) && csvLines[9] === 'rank,slug,name,category,tvl,valueIf,implied,share,change7d,dataCheck,verdict,netPerHour,netZeroDrop' && csvLines.slice(10).filter((l) => l.trim()).length === expRows, csvLines.slice(10).filter((l) => l.trim()).length + ' rows, table ' + expRows);
 const [dlJson] = await Promise.all([pgExp.waitForEvent('download', { timeout: 10000 }), pgExp.click('#exp-json')]);
 const jsonPath = '/tmp/v5-verify-export.json';
 await dlJson.saveAs(jsonPath);
 const expJson = JSON.parse(readFileSync(jsonPath, 'utf8'));
-check('export JSON downloads with metadata + columns + the filtered rows', expJson.meta && expJson.meta.snapshot === R.as_of && expJson.meta.model === 'M2+S3' && Array.isArray(expJson.columns) && expJson.columns.length === 12 && expJson.rows.length === expRows, expJson.rows.length + ' rows');
+check('export JSON downloads with metadata + columns + the filtered rows', expJson.meta && expJson.meta.snapshot === R.as_of && expJson.meta.model === 'M2+S3' && Array.isArray(expJson.columns) && expJson.columns.length === 13 && expJson.columns[12] === 'netZeroDrop' && expJson.rows.length === expRows, expJson.rows.length + ' rows');
 await ctxExp.close();
 
 // Largest (rank 1) and smallest (rank 178) detail pages.
@@ -281,6 +281,58 @@ check('keyboard: Tab reaches a row link', focused.startsWith('A.'), focused);
 await page.keyboard.press('Enter');
 await page.waitForFunction(() => !document.querySelector('#detail').hidden);
 check('keyboard: Enter opens the detail', (await page.$eval('#detail h2', (e) => e.textContent)).length > 0);
+
+// --- V6 W1: verdict matrix is visible on the first screen.
+check('verdict matrix is present with 9 count cells', (await page.$$('#vmatrix td')).length === 12 && (await page.$eval('#vmatrix', (e) => e.textContent)).includes('Counts by ticket x drop'));
+
+// --- V6 W4: light/dark toggle — works from file://, persists, fresh light,
+// WCAG AA (>= 4.5:1) in both themes, 380px no overflow in dark too.
+await page.goto(URL);
+await page.waitForSelector('#rows tr');
+check('theme toggle button is present', (await page.$('#theme')) !== null);
+check('fresh page defaults to light', (await page.evaluate(() => getComputedStyle(document.body).backgroundColor)) === 'rgb(247, 245, 240)');
+await page.click('#theme');
+await page.waitForTimeout(150);
+check('toggle switches to dark', (await page.evaluate(() => getComputedStyle(document.body).backgroundColor)) === 'rgb(13, 20, 32)');
+check('toggle stores the choice', (await page.evaluate(() => localStorage.theme)) === 'dark');
+await page.reload();
+await page.waitForSelector('#rows tr');
+check('stored dark choice survives reload', (await page.evaluate(() => getComputedStyle(document.body).backgroundColor)) === 'rgb(13, 20, 32)');
+await page.click('#theme');
+await page.waitForTimeout(150);
+check('toggle switches back to light', (await page.evaluate(() => getComputedStyle(document.body).backgroundColor)) === 'rgb(247, 245, 240)');
+check('toggle stores light', (await page.evaluate(() => localStorage.theme)) === 'light');
+const ctxFresh = await b.newContext();
+const pgFresh = await ctxFresh.newPage();
+await pgFresh.goto(URL);
+await pgFresh.waitForSelector('#rows tr');
+check('fresh context defaults to light', (await pgFresh.evaluate(() => getComputedStyle(document.body).backgroundColor)) === 'rgb(247, 245, 240)');
+await ctxFresh.close();
+async function contrastFor(pg) {
+  return pg.evaluate(() => {
+    function lum(c) { const m = c.match(/rgba?\(([^)]+)\)/); const v = m[1].split(',').slice(0, 3).map((x) => parseFloat(x) / 255); const f = (x) => (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)); return 0.2126 * f(v[0]) + 0.7152 * f(v[1]) + 0.0722 * f(v[2]); }
+    function ratio(a, b2) { const x = lum(a), y = lum(b2); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+    const cs = (s, p) => { const e = document.querySelector(s); return e ? getComputedStyle(e)[p] : null; };
+    const bodyBg = cs('body', 'backgroundColor');
+    return { body: ratio(cs('body', 'color'), bodyBg), table: ratio(cs('#rows tr td', 'color'), bodyBg), pill: ratio(cs('#rows tr .chip', 'color'), cs('#rows tr .chip', 'backgroundColor')), chip: ratio(cs('#chips .chip.on', 'color'), cs('#chips .chip.on', 'backgroundColor')), evidence: ratio(cs('#evidence-loo td', 'color'), bodyBg), matrix: ratio(cs('#vmatrix td', 'color'), bodyBg), chart: ratio(cs('#chart svg text', 'fill'), bodyBg) };
+  });
+}
+const ratiosLight = await contrastFor(page);
+await page.click('#theme');
+await page.waitForTimeout(150);
+const ratiosDark = await contrastFor(page);
+await page.click('#theme');
+await page.waitForTimeout(150);
+for (const [theme, ratios] of [['light', ratiosLight], ['dark', ratiosDark]]) {
+  for (const [k, v] of Object.entries(ratios)) check('contrast ' + theme + ' ' + k + ' >= 4.5:1', v >= 4.5, v.toFixed(2) + ':1');
+}
+await page.setViewportSize({ width: 380, height: 800 });
+await page.click('#theme');
+await page.waitForTimeout(150);
+await page.goto(URL);
+await page.waitForSelector('#rows tr');
+check('380px dark: no page-level horizontal overflow', (await page.evaluate(() => document.documentElement.scrollWidth)) <= 381);
+await page.click('#theme');
 
 await b.close();
 console.log(fails.length ? '\n' + fails.length + ' FAILURES' : '\nALL CHECKS PASSED');

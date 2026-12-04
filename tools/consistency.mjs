@@ -118,7 +118,7 @@ check('proof: live refit time shown and under 3s', refitM !== null && parseFloat
 check('evidence heading says live and recorded †', (await page.textContent('#evidence-h')).includes('live') && (await page.textContent('#evidence-h')).includes('†'));
 // --- V4 G2: size-curve chart — 128 tokened dots, 178 ranked on the curve,
 // fitted curve + 50% band, log-scale caption.
-check('size-curve chart has 128 tokened dots', (await page.$$('#chart svg circle[fill="#1565c0"]')).length === 128);
+check('size-curve chart has 128 tokened dots', (await page.$$('#chart svg circle:not([fill="none"])')).length === 128);
 check('size-curve chart marks the 178 ranked rows on the curve', (await page.$$('#chart svg circle[fill="none"]')).length === 178);
 check('size-curve chart has a fitted curve and a 50% band', (await page.$$('#chart svg polyline')).length === 1 && (await page.$$('#chart svg polygon')).length === 1);
 check('size-curve caption names the 128 dots and the log scales', (await page.$eval('#chart', (e) => e.textContent)).includes('128 tokened protocols') && (await page.$eval('#chart', (e) => e.textContent)).includes('log scales'));
@@ -153,6 +153,33 @@ await page.waitForSelector('#rows tr');
 await page.goto(URL + '#filter=~~~~~~offlist');
 await page.waitForTimeout(400);
 check('Off-list tier shows the held-out message, empty board', (await page.textContent('#result-count')).includes('20 held out') && (await page.$$('#rows tr')).length === 0);
+await page.goto(URL);
+await page.waitForSelector('#rows tr');
+// --- V6 W1: verdict matrix — 9 live counts from the same verdict function,
+// current scenario cell marked; caption states the what-if + defaults.
+const mxCells = await page.$$eval('#vmatrix td', (tds) => tds.map((t) => t.textContent.trim()));
+let mxOk = mxCells.length === 12;
+for (let di = 0; di < 3 && mxOk; di++) {
+  for (let ti = 0; ti < 3; ti++) {
+    const c = [0, 0, 0];
+    for (const a of R.rows) { const v = M.netEconomics(a, { ticket: R.scenario.tickets[ti], drop: R.scenario.drops[di], tbill: SC.tbill, weeks: SC.weeks }).verdict; c['FMS'.indexOf(v[0])]++; }
+    const want = 'F' + c[0] + ' M' + c[1] + ' S' + c[2];
+    const marked = R.scenario.tickets[ti] === SC.ticket && R.scenario.drops[di] === SC.drop;
+    if (mxCells[di * 4 + ti + 1] !== (marked ? '● ' + want : want)) mxOk = false;
+  }
+}
+check('verdict matrix: 9 counts equal Node netEconomics, current cell marked ●', mxOk, mxCells.join(' | '));
+check('verdict matrix caption: what-if only if a token launches, defaults unchanged', (await page.$eval('#vmatrix', (e) => e.textContent)).includes('What-if only if a token launches') && (await page.$eval('#vmatrix', (e) => e.textContent)).includes('defaults unchanged'));
+// --- V6 W2: net-zero drop column — values equal Node breakevenNet, sortable.
+const beCells = await page.$$eval('#rows tr td:last-child', (tds) => tds.slice(0, 5).map((t) => t.textContent.trim()));
+let beOk = true;
+for (let i = 0; i < 5; i++) { const ne = M.netEconomics(R.rows[i], SC); if (beCells[i] !== (ne.breakevenNet * 100).toFixed(1) + '%') beOk = false; }
+check('board net-zero drop column equals Node breakevenNet (first 5 rows)', beOk, beCells.join(', '));
+await page.click('thead button[data-sort="breakeven"]');
+await page.waitForTimeout(150);
+const beFirst = await page.$eval('#rows tr td:last-child', (td) => td.textContent.trim());
+const beMax = Math.max(...R.rows.map((a) => M.netEconomics(a, SC).breakevenNet));
+check('net-zero drop sort desc puts the largest first', beFirst === (beMax * 100).toFixed(1) + '%', beFirst);
 await page.goto(URL);
 await page.waitForSelector('#rows tr');
 const evSection = await page.$eval('#evidence', (e) => e.textContent);
@@ -249,8 +276,8 @@ const peerRows = await page.$$eval('#detail table', (ts) => { const t = ts.find(
 check('2-detail peers table has 5 rows', peerRows.length === 5, peerRows.length + ' rows');
 let peersOk = peerRows.length === 5;
 for (const pr of peerRows) {
-  const ft = R.fitTokens.find((t) => t[7] === pr[0]);
-  if (!ft || fmt(ft[0]) !== pr[1] || fmt(ft[1]) !== pr[2] || (ft[1] / ft[0]).toFixed(2) !== pr[3] || fmt(M.predictSize(R.fit, ft[0])) !== pr[4]) peersOk = false;
+  const ft = R.fitTokens.find((t) => t[7] === pr[0].replace(/ \(.*\)$/, ''));
+  if (!ft || pr[0] !== ft[7] + ' (' + ft[8] + ')' || fmt(ft[0]) !== pr[1] || fmt(ft[1]) !== pr[2] || (ft[1] / ft[0]).toFixed(2) !== pr[3] || fmt(M.predictSize(R.fit, ft[0])) !== pr[4]) peersOk = false;
 }
 check('2-detail peers are tokened protocols with matching TVL, cap, Cap/TVL and curve prediction', peersOk, peerRows.map((r) => r[0]).join(', '));
 check('2-detail peers note says peers do not set the value', dt.includes('Peers do not set this row') && dt.includes('the curve does'));
@@ -329,7 +356,7 @@ check('2-detail board.json implied agrees with data.js', boardBySlug['veda'].imp
 // check: "re" is a word in "OnRe"). The peers table is the 5-column table.
 await page.goto(URL + '#detail=onre');
 await page.waitForFunction(() => !document.querySelector('#detail').hidden);
-const onrePeers = await page.$$eval('#detail table', (ts) => { const t = ts.find((x) => x.querySelectorAll('thead th').length === 5); return t ? [...t.querySelectorAll('tbody tr td:first-child')].map((d) => d.textContent.trim()) : []; });
+const onrePeers = await page.$$eval('#detail table', (ts) => { const t = ts.find((x) => x.querySelectorAll('thead th').length === 5); return t ? [...t.querySelectorAll('tbody tr td:first-child')].map((d) => d.textContent.trim().replace(/ \(.*\)$/, '')) : []; });
 check('OnRe peer list has 5 rows and omits "Re" (A3)', onrePeers.length === 5 && !onrePeers.includes('Re'), onrePeers.join(', '));
 
 // --- 3-filtered.png: RWA + data check complete, 12 rows (filter mechanics).
@@ -362,17 +389,17 @@ const csvLines = readFileSync(csvPath, 'utf8').split('\n');
 const csvMeta = csvLines.slice(0, 9);
 const csvHeader = csvLines[9];
 const csvData = csvLines.slice(10).filter((l) => l.trim());
-let csvOk = csvMeta.some((l) => l.includes('snapshot: ' + R.as_of)) && csvMeta.some((l) => l.includes('model: M2+S3')) && csvMeta.some((l) => l.includes('seal: ' + R.seal)) && csvHeader === 'rank,slug,name,category,tvl,valueIf,implied,share,change7d,dataCheck,verdict,netPerHour' && csvData.length === expTable.length;
+let csvOk = csvMeta.some((l) => l.includes('snapshot: ' + R.as_of)) && csvMeta.some((l) => l.includes('model: M2+S3')) && csvMeta.some((l) => l.includes('seal: ' + R.seal)) && csvHeader === 'rank,slug,name,category,tvl,valueIf,implied,share,change7d,dataCheck,verdict,netPerHour,netZeroDrop' && csvData.length === expTable.length;
 for (let i = 0; i < Math.min(5, expTable.length) && csvOk; i++) {
   const cells = csvData[i].split(',');
-  if (cells[0] !== expTable[i][0] || cells[2] !== expTable[i][1].replace(' ★', '')) csvOk = false;
+  if (cells[0] !== expTable[i][0] || cells[2] !== expTable[i][1].replace(' ★', '') || parseFloat(cells[12]) !== parseFloat(expTable[i][11])) csvOk = false;
 }
 check('export CSV: metadata block + header + rows equal the filtered table', csvOk, csvData.length + ' rows, table ' + expTable.length);
 const [dlJson] = await Promise.all([pg2.waitForEvent('download', { timeout: 10000 }), pg2.click('#exp-json')]);
 const jsonPath = '/tmp/v5-consistency-export.json';
 await dlJson.saveAs(jsonPath);
 const expJson = JSON.parse(readFileSync(jsonPath, 'utf8'));
-check('export JSON: metadata block + columns + rows equal the filtered table', expJson.meta && expJson.meta.snapshot === R.as_of && expJson.meta.model === 'M2+S3' && expJson.meta.seal === R.seal && Array.isArray(expJson.columns) && expJson.columns.length === 12 && expJson.rows.length === expTable.length && String(expJson.rows[0][0]) === expTable[0][0], expJson.rows.length + ' rows');
+check('export JSON: metadata block + columns + rows equal the filtered table', expJson.meta && expJson.meta.snapshot === R.as_of && expJson.meta.model === 'M2+S3' && expJson.meta.seal === R.seal && Array.isArray(expJson.columns) && expJson.columns.length === 13 && expJson.columns[12] === 'netZeroDrop' && expJson.rows.length === expTable.length && String(expJson.rows[0][0]) === expTable[0][0] && expJson.rows[0][12] === parseFloat(expTable[0][11]), expJson.rows.length + ' rows');
 await ctx2.close();
 
 // --- A1: every typed number in 00-for-the-judge.md matches data.js.
