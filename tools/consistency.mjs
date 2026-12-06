@@ -59,6 +59,12 @@ check('accounting bar has 9 buckets', (await page.$$('#acct svg rect')).length =
 // --- V5 P2/P3: star legend by the tabs, accounting screen legend — both
 // computed from the data.
 check('star legend by the tabs names the watchlist count from data', (await page.textContent('#star-legend')).includes('★ = on the sealed watchlist (' + R.counts.watchlist + ')'));
+// --- V7 X3: watchlist rank span — best/worst/median rank of the 40 watchlist
+// rows, computed from data (ranks in row order are already ascending).
+const wlRanks = [];
+R.rows.forEach((a, i) => { if ((a[10] || '').indexOf('watchlist') >= 0) wlRanks.push(i + 1); });
+const wlMed = (wlRanks[Math.floor((wlRanks.length - 1) / 2)] + wlRanks[Math.floor(wlRanks.length / 2)]) / 2;
+check('watchlist rank span matches data', (await page.textContent('#star-legend')).includes('Watchlist ' + wlRanks.length + '/' + R.counts.watchlist + ' ranked: best rank ' + wlRanks[0] + ', worst rank ' + wlRanks[wlRanks.length - 1] + ', median ' + wlMed));
 const acctText = await page.$eval('#acct', (e) => e.textContent);
 check('accounting legend names the product-screen reasons from data', acctText.includes('Removed by screen') && acctText.includes(R.counts.excluded.category + ' category') && acctText.includes(R.counts.excluded.version + ' version') && acctText.includes(R.counts.excluded.word + ' word') && acctText.includes(R.counts.excluded.exchange + ' exchange'));
 // --- Verdicts + net/hour (V2-C Part B): every board row's verdict and
@@ -408,7 +414,7 @@ const c = R.counts;
 const excludedTotal = c.excluded.category + c.excluded.word + c.excluded.exchange + c.excluded.version;
 check('judge note: 178 protocols', judge.includes(R.rows.length + ' protocols'));
 check('judge note: snapshot as_of', judge.includes(R.as_of));
-check('judge note: size-curve slope b = 0.52', judge.includes('b = 0.52') && Math.abs(R.fit.b - 0.52) < 0.01);
+check('judge note: size-curve slope b = 0.52 (stated in the formula)', judge.includes('0.52 x ln(TVL') && Math.abs(R.fit.b - 0.52) < 0.01);
 check('judge note: three numbers, implied = value x share', judge.includes('Implied value = value × share'));
 check('judge note: live vs recorded with dagger and audit scripts', judge.includes('marked †') && judge.includes('tools/v2-audit.mjs') && judge.includes('tools/v2b-share.mjs'));
 check('judge note: funnel numbers', [c.protocols, c.tokSet, c.protocols - c.tokSet, excludedTotal, c.heldOut, c.board].every((n) => judge.includes(String(n))) && judge.includes('Watchlist 40/40'));
@@ -474,6 +480,37 @@ for (const h of navHrefs) {
   if (!ok) navOk = false;
 }
 check('detail prev/next/back links all resolve', navOk, navHrefs.join(' '));
+// --- V7 M3: 00-for-the-judge.md — every named function exists in the built
+// dashboard source, and every number stated equals the data (the Veda plan
+// total is checked against the rendered detail page).
+const judgeMd = readFileSync(OUT + '/dashboard/00-for-the-judge.md', 'utf8');
+const appJsSrc = readFileSync(OUT + '/dashboard/app.js', 'utf8');
+const modelJsSrc = readFileSync(OUT + '/dashboard/model.js', 'utf8');
+const fnNames = [...judgeMd.matchAll(/`([A-Za-z_$][A-Za-z0-9_$]*)`/g)].map((m) => m[1]);
+const missingFn = fnNames.filter((f) => !appJsSrc.includes(f) && !modelJsSrc.includes(f));
+check('judge note names only functions that exist', missingFn.length === 0, fnNames.length + ' named, missing: ' + missingFn.join(','));
+const vcJ = { FARM: 0, MARGINAL: 0, SKIP: 0 };
+for (const a of R.rows) vcJ[M.netEconomics(a, SC).verdict]++;
+const beta = R.shareFit.beta;
+const judgeNums = [
+  '178 protocols (pre-token rows)', 'Watchlist 40/40', R.as_of,
+  'ranks 1-178', 'rank 1 $' + Math.round(R.rows[0][6] / 1e6) + 'M',
+  'rank 178 $' + (R.rows[177][6] / 1e6).toFixed(2) + 'M', 'seal ' + R.seal,
+  'ln(v)=' + R.fit.a.toFixed(2) + '+' + R.fit.b.toFixed(2) + ' x ln(TVL/$100M)',
+  'OLS on ' + R.fit.n + ' tokens', 'logistic on ' + R.shareTokens.length,
+  'beta years ' + beta[1].toFixed(2), 'ln TVL ' + beta[2].toFixed(2), 'growth ' + beta[3].toFixed(2),
+  '416 tokened kept apart', '8 steps per row', '12 sortable columns',
+  'MARGINAL + Risk Curators: 25 rows',
+  '56% walk-forward (n=48)', '758', '416', '342', '144 removed', '20 held out', '178 ranked',
+  'FARM ' + vcJ.FARM + ', MARGINAL ' + vcJ.MARGINAL + ', SKIP ' + vcJ.SKIP,
+  "Implied value is this entry's claim, not a forecast",
+];
+const missingNum = judgeNums.filter((s) => !judgeMd.includes(s));
+check('judge note numbers equal the data', missingNum.length === 0, missingNum.length + ' missing: ' + missingNum.join(' | '));
+await page.goto(URL + '#detail=veda');
+await page.waitForFunction(() => !document.querySelector('#detail').hidden);
+const vedaTotal = await page.$eval('.plan-table tbody tr:last-child', (e) => e.textContent);
+check('judge note Veda plan total equals the rendered detail', judgeMd.includes('$0.17') && judgeMd.includes('185 min + 6 wk') && vedaTotal.includes('$0.17') && vedaTotal.includes('185 min + 6 wk'), vedaTotal.replace(/\s+/g, ' ').trim());
 check('no page errors during consistency run', errors.length === 0, errors.join(' | '));
 await b.close();
 console.log(fails.length ? '\n' + fails.length + ' FAILURES' : '\nALL CONSISTENCY CHECKS PASSED');

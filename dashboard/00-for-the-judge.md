@@ -1,24 +1,16 @@
 # For the judge
 
-178 protocols with no token, ranked by value-if-launches × share of comparables that record a token (2026-11-14).
+178 protocols (pre-token rows), Watchlist 40/40, snapshot 2026-11-14. Implied value = value × share.
 
-## The three numbers
+| Judge's criterion | Claim | Evidence |
+|---|---|---|
+| 1. Working radar | Board ranks 1-178; rank 1 $66M, rank 178 $0.28M; screenshots = code, seal 9f4b60e4 | 1-board proof line; `liveProof`, `renderProof` |
+| 2. Value model | Value-if ln(v)=16.59+0.52 x ln(TVL/$100M), OLS on 128 tokens; share logistic on 442, beta years 0.68, ln TVL 0.22, growth -1.53; 416 tokened kept apart in trades tab | 1-board curve + ladders; `fitSizeCurve`, `fitShare`, `buildBoard`, `renderTrades` |
+| 3. Farm plans | 8 steps per row, all rows; Veda, rank 2: $0.17, 185 min + 6 wk | 2-detail farm plan; `farmSteps`, `netEconomics` |
+| 4. Dashboard as a page | 12 sortable columns; search, 4 filters, chips; detail per row | 3-filtered: MARGINAL + Risk Curators: 25 rows; `filtered`, `sortKey`, `renderDetail` |
+| 5. Looks made | Palette + dark/light, board 13px | 1-board; `st` |
 
-- `model.js` — value if launches: ln(v) = a + b * ln(TVL/$100M), OLS on 128 tokens; b = 0.52. Share: logistic on 442 protocols (years, ln TVL, growth), the share of comparables that record a token, counting protocols that record no token as zero. Implied value = value × share. Range = value-if range × share; coverage measured for the value-if range only (50% stated, 56% walk-forward); no coverage was measured for the product range itself.
-- `app.js` renders; numbers from `data.js`.
-
-## Live vs recorded
-
-Live: value ladder M1–M2 (leave-one-out + walk-forward), share refit, 178-row recompute, coverage. Recorded, marked †: M0 and M3–M6 from tools/v2-audit.mjs bc5563ec (code does not fit); share ladder S0–S5, CV and walk-forward, from tools/v2b-share.mjs cbae76ad.
-
-## Funnel
-
-758 screened → 416 record a token → 342 record no token → 144 removed by the screen → 20 held out → 178 ranked. Watchlist 40/40.
-
-## Screenshots
-
-1-board (funnel, proof, ladders, chart, filters). 2-detail (Veda, rank 2). 3-filtered (MARGINAL + Risk Curators: 25 rows).
-
-## Limits
-
-No fees, per-chain TVL, parentProtocol, audits, or TVL history past 7d. Fee/capital/time are assumptions. Implied value is this entry's own claim, not a forecast.
+Live: value M1-M2, coverage 56% walk-forward (n=48); no coverage was measured for the product range itself. Recorded (marked †): M0, M3-M6; share S0-S5 (tools/v2-audit.mjs, tools/v2b-share.mjs).
+Funnel: 758 -> 416 tokened -> 342 no-token -> 144 removed -> 20 held out -> 178 ranked.
+Defaults ($500 ticket, 10% drop, 4% T-bill, 8 weeks): FARM 0, MARGINAL 106, SKIP 72.
+Limits: no fees, per-chain TVL, audits, 7d history; counting protocols that record no token as zero. Implied value is this entry's claim, not a forecast.

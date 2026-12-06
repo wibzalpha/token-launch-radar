@@ -15,6 +15,39 @@ function check(name, ok, extra) {
   console.log((ok ? 'PASS  ' : 'FAIL  ') + name + (extra !== undefined ? ' — ' + extra : ''));
   if (!ok) fails.push(name);
 }
+// --- V7 X1: every header's horizontal centre must lie within the horizontal
+// extent of its column cells, and header/cell text-align must agree.
+async function alignCheck(name, sel) {
+  const res = await page.evaluate((s) => {
+    const table = document.querySelector(s);
+    if (!table) return { found: false };
+    const rows = Array.from(table.querySelectorAll('tr'));
+    const headRow = rows.find((r) => r.querySelector('th'));
+    if (!headRow) return { found: false };
+    const heads = Array.from(headRow.querySelectorAll('th')).map((th) => {
+      const r = th.getBoundingClientRect();
+      return { text: th.textContent.trim(), cx: r.left + r.width / 2, align: getComputedStyle(th).textAlign };
+    });
+    const cols = heads.map(() => ({ left: Infinity, right: -Infinity, aligns: new Set() }));
+    rows.filter((r) => r.querySelector('td')).forEach((r) => {
+      Array.from(r.querySelectorAll('td')).forEach((td, j) => {
+        if (!cols[j]) return;
+        const b = td.getBoundingClientRect();
+        cols[j].left = Math.min(cols[j].left, b.left);
+        cols[j].right = Math.max(cols[j].right, b.right);
+        cols[j].aligns.add(getComputedStyle(td).textAlign);
+      });
+    });
+    const bad = [];
+    heads.forEach((h, j) => {
+      const alignOk = cols[j].aligns.size === 1 && cols[j].aligns.has(h.align);
+      const centreOk = h.cx >= cols[j].left - 1 && h.cx <= cols[j].right + 1;
+      if (!alignOk || !centreOk) bad.push('"' + h.text + '" h=' + h.align + ' c=' + Array.from(cols[j].aligns).join(',') + ' cx=' + Math.round(h.cx) + ' cells=[' + Math.round(cols[j].left) + ',' + Math.round(cols[j].right) + ']');
+    });
+    return { found: true, n: heads.length, bad };
+  }, sel);
+  check('X1 alignment: ' + name + ' headers sit over their cells', !!res.found && res.bad.length === 0, res.found ? (res.bad.join('; ') || res.n + ' columns') : 'table not found: ' + sel);
+}
 const b = await chromium.launch();
 const page = await b.newPage({ viewport: { width: 1440, height: 900 } });
 const requests = [];
@@ -100,6 +133,10 @@ check('detail USDD shows the two drop-share rows, no break-even label', detailTe
 // --- V5 Q2: sensitivity grid on the detail page (9 net cells, current marked).
 const gridCells = await page.$$eval('#detail table', (ts) => { const t = ts.find((x) => { const h = x.querySelector('thead th'); return h && h.textContent.includes('Drop / ticket'); }); return t ? t.querySelectorAll('tbody td').length : 0; });
 check('detail USDD shows the sensitivity grid (12 cells, current marked ●)', gridCells === 12 && detailText.includes('Sensitivity — net by drop share and ticket') && detailText.includes('● = the current scenario'), gridCells + ' cells');
+// --- V7 X1: header/cell alignment on the detail tables.
+await alignCheck('sensitivity grid', '.sens');
+await alignCheck('peers table', '.detail-grid > div:first-child table');
+await alignCheck('farm plan table', '.plan-table');
 const costs = await page.$$eval('#detail table.plan-table tbody tr td:nth-child(3)', (tds) => tds.map((t) => t.textContent.trim()));
 check('zero-cost steps show $0, not an em dash (F6)', costs.some((c) => c === '$0') && !costs.includes('—'), costs.join(','));
 // Prev/next from the filtered list (RWA + complete): usdd is not in that list, so prev/next
@@ -289,6 +326,13 @@ check('verdict matrix is present with 9 count cells', (await page.$$('#vmatrix t
 // WCAG AA (>= 4.5:1) in both themes, 380px no overflow in dark too.
 await page.goto(URL);
 await page.waitForSelector('#rows tr');
+
+// --- V7 X1: header/cell alignment on the first-screen tables (board visible now).
+await alignCheck('verdict matrix', '#vmatrix table');
+await alignCheck('evidence value ladder', '#evgrid > div:nth-child(1) table');
+await alignCheck('evidence share ladder', '#evgrid > div:nth-child(2) table');
+await alignCheck('evidence coverage', '#evgrid > div:nth-child(3) table');
+await alignCheck('board', '#board');
 check('theme toggle button is present', (await page.$('#theme')) !== null);
 check('fresh page defaults to light', (await page.evaluate(() => getComputedStyle(document.body).backgroundColor)) === 'rgb(247, 245, 240)');
 await page.click('#theme');

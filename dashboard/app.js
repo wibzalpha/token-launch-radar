@@ -2,7 +2,7 @@
 // Row: 0 slug,1 name,2 cat,3 tvl,4 chg,5 age,6 implied,7 low,8 high,9 data,10 flags,11 ratio,12 reasons,13 steps,14 effort,15 nchains,16 chains,17 share,18 valueIf,19 vLow,20 vHigh,21 bootLo,22 bootHi,23 plan,24 meta.
 (function () {
   'use strict';
-  var R = window.RADAR;
+  var R = window.RADAR, wl = [];
   var fmt = window.RadarModel.fmtUsd;
   var $ = function (id) { return document.getElementById(id); };
   var th = $('theme'), D = document.documentElement;
@@ -19,7 +19,7 @@
   function C(x) { return '<td>' + x + '</td>'; }
   function TR(cs) { return '<tr>' + cs.join('') + '</tr>'; }
   function TRW(w, cs) { return '<tr' + (w ? ' class="winner"' : '') + '>' + cs.join('') + '</tr>'; }
-  function TH(hs) { return '<thead><tr>' + hs.map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr></thead>'; }
+  function TH(hs) { return '<thead><tr>' + hs.map(function (h, i) { return '<th' + (i ? ' class="num"' : '') + '>' + h + '</th>'; }).join('') + '</tr></thead>'; }
   function evTable(t) { return '<div><h3>' + t[0] + '</h3><div class="tablewrap"><table>' + TH(t[1]) + '<tbody id="' + t[2] + '"></tbody></table></div></div>'; }
   function fmtT(t, vs) { return t.replace(/~(\d+)~/g, function (m, i) { return vs[+i]; }); }
   var gmin = Math.log10(Math.min.apply(null, R.rows.map(function (a) { return a[7]; })));
@@ -69,6 +69,7 @@
     for (var i = 0; i < R.rows.length; i++) {
       if (Math.round(M.predictSize(liveFit, R.rows[i][3])) === R.rows[i][18]) match++;
       if (Math.round(M.shareOf(liveShare, shBySlug[R.rows[i][0]]) * 10000) / 10000 === R.rows[i][17]) shareMatch++;
+      if (R.rows[i][10].indexOf('watchlist') >= 0) wl.push(i + 1);
     }
     var ex = R.counts.excluded;
     var ledger = R.counts.tokSet + (ex.category + ex.word + ex.exchange + ex.version) + R.counts.heldOut + R.counts.board;
@@ -113,7 +114,7 @@
     var slNames = R.slNames;
     // Share ladder: recorded †; the live refit is the coefficients + match count.
     $('evidence-share').innerHTML = sl.map(function (r) {
-      return TRW(r.stage === p.ladder.winner, [C(slNames[r.stage]), N(r.cvBrier.toFixed(3) + '†'), N(r.wfBrier.toFixed(3) + '†'), N(r.sign === null ? '—' : r.sign + '/100†'), C(r.verdict)]);
+      return TRW(r.stage === p.ladder.winner, [C(slNames[r.stage]), N(r.cvBrier.toFixed(3) + '†'), N(r.wfBrier.toFixed(3) + '†'), N(r.sign === null ? '—' : r.sign + '/100†'), N(r.verdict)]);
     }).join('');
     var sf = p.shareFit;
     $('share-note').textContent = fmtT(R.shareNoteTpl, [R.shareTokens.length, p.ladder.wfTrain, p.ladder.wfN, sf.beta[0].toFixed(2), sf.beta[1].toFixed(2), sf.beta[2].toFixed(2), sf.beta[3].toFixed(2), sf.medY.toFixed(2)]);
@@ -130,7 +131,7 @@
     var a = 99, b = -99, c = 99, d = -99;
     ft.forEach(function (t) { var x = Math.log10(t[0]), y = Math.log10(t[1]); if (x < a) a = x; if (x > b) b = x; if (y < c) c = y; if (y > d) d = y; });
     var x0 = Math.floor(a), x1 = Math.ceil(b), y0 = Math.floor(c), y1 = Math.ceil(d);
-    var W = 1100, H = 130, L = 52, B = 34, T = 8, Rr = 8;
+    var W = 1100, H = 170, L = 52, B = 34, T = 8, Rr = 8;
     function X(v) { return L + (v - x0) / (x1 - x0) * (W - L - Rr); }
     function Y(v) { return H - B - (v - y0) / (y1 - y0) * (H - T - B); }
     function F(v) { return v.toFixed(1); }
@@ -308,9 +309,9 @@
     // The skeleton lives in data.js (R.detailTpl); only values are computed
     // here. The plan table and the S legend stay in app.js (check A2).
     var peersHtml = near.map(function (p) { var t = p.t; return TR([C(esc(t[7]) + (t[8] ? ' (' + esc(t[8]) + ')' : '')), N(fmt(t[0])), N(fmt(t[1])), N((t[1] / t[0]).toFixed(2)), N(fmt(M.predictSize(R.fit, t[0])))]); }).join('');
-    var planHtml = '<div class="tablewrap"><table class="plan-table"><thead><tr><th>#</th><th>Action</th><th>Assumed cost</th><th>Assumed time</th></tr></thead><tbody>' +
+    var planHtml = '<div class="tablewrap"><table class="plan-table"><thead><tr><th class="num">#</th><th>Action</th><th class="num">Assumed cost</th><th class="num">Assumed time</th></tr></thead><tbody>' +
       plan.map(function (s, k) { return TR([N(k + 1), C(esc(s[0])), N(costFmt(s[1])), N(timeFmt(s[2], s[3]))]); }).join('') +
-      TR([C(''), C('<b>Total</b>'), N('<b>$' + meta[7].toFixed(2) + '</b>'), N('<b>' + (meta[8] + 5) + ' min + ' + waitTotal + ' wk</b>')]) +
+      TR([N(''), C('<b>Total</b>'), N('<b>$' + meta[7].toFixed(2) + '</b>'), N('<b>' + (meta[8] + 5) + ' min + ' + waitTotal + ' wk</b>')]) +
       '</tbody></table></div>';
     var legend = 'S = a figure from the snapshot. Costs are fees only (capital is not a cost). This plan is a scenario that applies only if a token launches; the board does not predict whether or when a token is issued.';
     // Q2 sensitivity grid: net for each drop share x ticket, live from the
@@ -374,8 +375,8 @@
     window.__scenarioMs = performance.now() - t0;
     renderChips();
     var sc = state.sc;
-    $('scenario-line').textContent = 'What-if: $' + sc.ticket + ' ticket, ' + Math.round(sc.drop * 100) + '% drop, ' + Math.round(sc.tbill * 100) + '% T-bill, ' + sc.weeks + ' weeks. FARM ' + vCounts.FARM + ': ' + vCounts.FARM + ' rows clear $' + sc.valueOfTime + '/hour here. Verdicts apply only if a token launches.';
-    $('vmatrix').innerHTML = 'Counts by ticket x drop. What-if only if a token launches; defaults unchanged.<table>' + TH(['Drop'].concat(SC.tickets.map(function(t){return '$'+t;}))) + SC.drops.map(function(d){return TR([C(Math.round(d*100)+'%')].concat(SC.tickets.map(function(tk){return N((tk===sc.ticket&&d===sc.drop?'● ':'')+vc(tk,d,sc));})));}).join('') + '</table>';
+    $('scenario-line').textContent = fmtT(R.scenarioTpl, [sc.ticket, Math.round(sc.drop * 100), Math.round(sc.tbill * 100), sc.weeks, vCounts.FARM, sc.valueOfTime]);
+    $('vmatrix').innerHTML = 'Counts by ticket x drop. Cells: FARM / MARGINAL / SKIP counts. What-if only if a token launches; defaults unchanged.<table>' + TH(['Drop'].concat(SC.tickets.map(function(t){return '$'+t;}))) + SC.drops.map(function(d){return TR([C(Math.round(d*100)+'%')].concat(SC.tickets.map(function(tk){return N((tk===sc.ticket&&d===sc.drop?'● ':'')+vc(tk,d,sc));})));}).join('') + '</table>';
     var best = R.rows.slice().sort(function (a, b) { return b._nph - a._nph; }).slice(0, 3);
     $('best').innerHTML = '<b>Best here:</b> ' + (best[0]._nph > 0 ? best.map(function (r) { return '<a href="#detail=' + r[0] + '">' + esc(r[1]) + '</a> ' + r._verd + ' ' + money(r._nph) + '/h'; }).join(' · ') : R.bestNone);
   }
@@ -421,7 +422,7 @@
     $('tab-board').classList.toggle('on', !trades); $('tab-trades').classList.toggle('on', trades);
     if (trades) renderTrades();
   }
-  $('star-legend').textContent = '★ = on the sealed watchlist (' + R.counts.watchlist + ')';
+  $('star-legend').textContent = '★ = on the sealed watchlist (' + R.counts.watchlist + ') · ' + fmtT(R.rankSpanTpl, [wl[0], wl[39], (wl[19] + wl[20]) / 2]);
   $('tab-board').addEventListener('click', function () { showTab(false); });
   $('tab-trades').addEventListener('click', function () { showTab(true); });
   $('tq').addEventListener('input', function () { tq = $('tq').value.trim(); renderTrades(); });
@@ -457,7 +458,7 @@
   $('exp-csv').addEventListener('click', function () { doExport('csv'); });
   $('exp-json').addEventListener('click', function () { doExport('json'); });
   var COLS = R.colKeys;
-  document.querySelector('#board thead tr').innerHTML = COLS.map(function (k, i) { return '<th><button data-sort="' + k + '" type="button">' + R.colLabels[i] + '</button></th>'; }).join('');
+  document.querySelector('#board thead tr').innerHTML = COLS.map(function (k, i) { return '<th' + (i === 0 || i > 2 && i < 8 || i > 9 ? ' class="num"' : '') + '><button data-sort="' + k + '" type="button">' + R.colLabels[i] + '</button></th>'; }).join('');
   document.querySelectorAll('thead button').forEach(function (b) {
     b.addEventListener('click', function () {
       var k = b.getAttribute('data-sort');
