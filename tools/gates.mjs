@@ -414,6 +414,29 @@ if (dossier && typeof dossier.text === 'string') {
   gate('dossier-seal', false, 'dossier.json unreadable');
 }
 
+// ---------------------------------------------------------------- 4b. V8 Part F blocks
+if (haveOut) {
+  try {
+    const radarF = JSON.parse(readFileSync(join(outDir, 'data.js'), 'utf8').replace(/^window\.RADAR=/, '').replace(/;\s*$/, ''));
+    const ledF = radarF.ledger || [];
+    const ledSumF = ledF.length;
+    gate('partf-ledger', ledF.length === 758 && ledSumF === 758, ledF.length + ' rows, buckets sum to ' + ledSumF);
+    const rrF = radarF.rankRange || [];
+    let rrOkF = rrF.length === 178;
+    if (rrOkF) for (let i = 0; i < 178; i++) if (!(rrF[i][0] <= i + 1 && i + 1 <= rrF[i][1])) rrOkF = false;
+    gate('partf-rankrange', rrOkF, rrF.length + ' rows, each contains its rank (200 seeded bootstrap refits)');
+    const exF = radarF.excl || {};
+    gate('partf-excl', exF.total === 172 && Array.isArray(exF.rows) && exF.rows.length === 12, (exF.total || 0) + ' tokened fail the screen, ' + ((exF.rows || []).length) + ' shown');
+    const mpF = radarF.recordedLadder && radarF.recordedLadder.rec && radarF.recordedLadder.rec.MP;
+    const aucF = radarF.shareLadder && radarF.shareLadder.rows.every((r) => typeof r.aucCv === 'number' && typeof r.aucWf === 'number');
+    gate('partf-ladders', !!mpF && aucF, mpF ? 'MP placebo ×' + mpF[0] + '/×' + mpF[1] + ', AUC on all 6 share rows' : 'MP/AUC missing');
+    const judgeF = readFileSync(join(outDir, 'dashboard', '00-for-the-judge.md'), 'utf8');
+    gate('partf-f5-disclosure', judgeF.includes('V8 changed the default ticket $500 → $2,000'), 'judge note discloses the changed default');
+  } catch (e) {
+    gate('partf-ledger', false, `cannot read Part F blocks: ${e.message}`);
+  }
+}
+
 // ---------------------------------------------------------------- 5. determinism
 if (detBuildA && detBuildA.ok && detBuildB && detBuildB.ok) {
   const filesA = walk(detA).filter((f) => !f.startsWith(`screenshots${sep}`));

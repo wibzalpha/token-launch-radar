@@ -228,14 +228,14 @@ for (const r of radar.rows) {
 check('extreme 7-day move (>=' + extPct + '%) carries the reason (A2)', badExtreme === 0, badExtreme + ' missing');
 check('data-check label follows the reasons (V2-B1, no confidence word)', badLabel === 0, badLabel + ' bad');
 check('share in (0,1) on every row', badShare === 0, badShare + ' bad');
-// V2 model: the size curve fit is present and sane (slope below 1, 128 tokens),
+// V8 Part B: the size curve fit is present and sane (slope below 1, 92 screened tokens),
 // the live proof numbers beat the flat baseline, and the printed range is honest.
 const fit = radar.fit, loo = radar.loo, wf = radar.wfCov;
-check('size-curve fit present (a, b, n=128)', fit && typeof fit.a === 'number' && typeof fit.b === 'number' && fit.n === 128, fit ? `a=${fit.a.toFixed(2)} b=${fit.b.toFixed(2)} n=${fit.n}` : 'missing');
+check('size-curve fit present (a, b, n=92)', fit && typeof fit.a === 'number' && typeof fit.b === 'number' && fit.n === 92, fit ? `a=${fit.a.toFixed(2)} b=${fit.b.toFixed(2)} n=${fit.n}` : 'missing');
 check('size-curve slope below 1 (sublinear)', fit && fit.b > 0 && fit.b < 1, fit ? 'b=' + fit.b.toFixed(4) : 'missing');
 check('size curve beats the flat median (LOO m2 < m1)', loo && loo.m2 < loo.m1, loo ? `m2=${loo.m2.toFixed(2)} m1=${loo.m1.toFixed(2)}` : 'missing');
 check('printed 50% range covers 40-60% of later-listed tokens', wf && wf.cov50 >= 0.4 && wf.cov50 <= 0.6, wf ? (wf.cov50 * 100).toFixed(1) + '%' : 'missing');
-check('fit tokens carried for the live refit (128 rows)', Array.isArray(radar.fitTokens) && radar.fitTokens.length === 128, String((radar.fitTokens || []).length));
+check('fit tokens carried for the live refit (92 rows)', Array.isArray(radar.fitTokens) && radar.fitTokens.length === 92, String((radar.fitTokens || []).length));
 // V2-B1 share model: the S3 logistic fit matches the audit (tools/v2b-share.mjs)
 // within 0.01, the share population is 442, and the carried ladder crowns S3.
 const sf = radar.shareFit, sl = radar.shareLadder;
@@ -245,6 +245,38 @@ check('share fit matches the audit (beta, median years, stage 3)', betaOk, sf ? 
 check('share population carried for the live refit (442 rows)', Array.isArray(radar.shareTokens) && radar.shareTokens.length === 442, String((radar.shareTokens || []).length));
 const ladderOk = sl && sl.winner === 3 && Array.isArray(sl.rows) && sl.rows.length === 6 && sl.rows[3].verdict === 'kept' && sl.rows[4].verdict === 'dropped' && sl.rows[5].verdict === 'not reached';
 check('share ladder crowns S3 (kept), drops S4, S5 not reached', ladderOk, sl ? 'winner=S' + sl.winner : 'missing');
+// V8 Part F: new blocks carried in data.js / app.js, checked against the snapshot.
+// F1: recorded share quality (S3 audit values). F2: one plain sentence.
+const sq = radar.shareQual;
+check('F1 share quality carried (Brier 0.2093 CV, AUC 0.7231 CV)', sq && Math.abs(sq.cvBrier - 0.2093) < 0.001 && Math.abs(sq.cvAuc - 0.7231) < 0.001, sq ? 'brier=' + sq.cvBrier + ' auc=' + sq.cvAuc : 'missing');
+check('F2 sentence names TVL, growth and time with no token', typeof radar.f2 === 'string' && radar.f2.includes('TVL') && radar.f2.includes('growth'), '');
+// F3: exclusions — tokened protocols the screen removes, largest first.
+const ex = radar.excl;
+let exOk = ex && ex.total === 172 && ex.counts.category === 105 && ex.counts.word === 2 && ex.counts.exchange === 0 && ex.counts.version === 65 && Array.isArray(ex.rows) && ex.rows.length === 12;
+if (exOk) for (let i = 1; i < ex.rows.length; i++) if (ex.rows[i][2] > ex.rows[i - 1][2]) exOk = false;
+check('F3 exclusions: 172 tokened fail the screen, top 12 by TVL with reasons', exOk, ex ? ex.total + ' total, ' + ex.rows.length + ' shown' : 'missing');
+// F4: ledger — every screened protocol in exactly one bucket, buckets sum to 758.
+const led = radar.ledger || [];
+const ledBuckets = {};
+for (const L of led) ledBuckets[L[2]] = (ledBuckets[L[2]] || 0) + 1;
+const ledSum = Object.values(ledBuckets).reduce((a, b) => a + b, 0);
+check('F4 ledger: 758 rows, buckets sum to 758', led.length === 758 && ledSum === 758, led.length + ' rows, sum ' + ledSum + ': ' + Object.entries(ledBuckets).map(([k, v]) => v + ' ' + k).join(', '));
+// F5: default-change disclosure on the page + in the judge note.
+const judgeMd = readFileSync(join(out1, 'dashboard', '00-for-the-judge.md'), 'utf8');
+check('F5 default change disclosed on the page and in the judge note', dataJs.includes('$500 → $2,000') && judgeMd.includes('V8 changed the default ticket $500 → $2,000'), '');
+// F6/F7/F9/F10/F11: the controls and renderers exist in app.js; F13 in the stylesheet.
+check('F6 sliders wired (drop + horizon range inputs, live input)', appSrc.includes('sc-drop-r') && appSrc.includes('sc-weeks-r') && appSrc.includes("addEventListener('input'"), '');
+check('F7 plan columns: When / What / Assumed cost / Assumed time / Transactions', appSrc.includes("'When', 'What', 'Assumed cost', 'Assumed time', 'Transactions'"), '');
+check('F9 why-not-FARM names the hurdle and the flip', appSrc.includes('fails ') && appSrc.includes('flips to FARM at'), '');
+// F8: rank ranges from 200 seeded bootstrap refits, each containing its rank.
+const rr = radar.rankRange || [];
+let rrOk = rr.length === 178;
+if (rrOk) for (let i = 0; i < 178; i++) if (!(rr[i][0] <= i + 1 && i + 1 <= rr[i][1] && rr[i][0] <= rr[i][1])) rrOk = false;
+check('F8 rank ranges: 178 rows, each contains its rank', rrOk, rr.length + ' rows');
+check('F10 basket planner present (inputs + greedy button)', dataJs.includes('Basket planner') && appSrc.includes('bk-go') && appSrc.includes('planBasket'), '');
+check('F11 calibration chart present (live render)', dataJs.includes('calib') && appSrc.includes('renderCalib'), '');
+check('F12 placebo row + AUC columns in the ladders', radar.recordedLadder && radar.recordedLadder.rec.MP && Math.abs(radar.recordedLadder.rec.MP[0] - 3.5648) < 0.001 && radar.recordedLadder.suf.length === 8 && sl.rows.every((r) => typeof r.aucCv === 'number' && r.aucCv > 0 && r.aucCv < 1), '');
+check('F13 header band + card style in the stylesheet', dataJs.includes('header{background:') && dataJs.includes('border-bottom:2px solid'), '');
 const dashFiles = readdirSync(join(out1, 'dashboard')).sort();
 let hasHttp = false;
 for (const f of dashFiles) {

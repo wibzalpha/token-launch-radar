@@ -24,8 +24,8 @@ function nearest(a, exclude) {
     .sort(function (x, y) { return x.d - y.d || (x.t[3] < y.t[3] ? -1 : 1); }).slice(0, 5);
 }
 let fails = 0;
-// fitTokens sanity: 128 tokened protocols with a valid cap.
-if (R.fitTokens.length !== 128) { fails++; console.log('FAIL fitTokens length', R.fitTokens.length, 'expected 128'); }
+// fitTokens sanity: 92 tokened protocols with a valid cap (V8 Part B, screened).
+if (R.fitTokens.length !== 92) { fails++; console.log('FAIL fitTokens length', R.fitTokens.length, 'expected 92'); }
 for (const t of R.fitTokens) {
   if (!(t[0] > 0) || !(t[1] > 0) || !t[3] || !t[7]) { fails++; console.log('FAIL bad fitToken', JSON.stringify(t)); break; }
 }

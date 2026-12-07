@@ -4,81 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Token Launch Radar</title>
-<link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header>
-<button id="theme">Dark/light</button>
-<h1>Token Launch Radar</h1>
-<p class="promise">Protocols that record no token, ranked by value if launches × share of comparables.</p>
-<p class="muted">Snapshot <span id="asof"></span> · <span id="floor"></span> TVL · <span id="counts"></span></p>
-</header>
-<main>
-<section id="funnel" class="card" aria-labelledby="funnel-h">
-<h2 id="funnel-h">The funnel</h2>
-<ol id="funnel-list"></ol>
-<p id="coverage"></p>
-<div id="acct"></div>
-</section>
-<section id="evidence" class="card" aria-labelledby="evidence-h">
-<h2 id="evidence-h">Evidence — live and recorded †</h2>
-<p class="muted" id="ev-intro"></p>
-<p id="proof-line"></p>
-<div class="evgrid" id="evgrid"></div>
-<p id="evidence-note" class="muted"></p>
-<div id="chart"></div>
-<p id="share-note" class="muted"></p>
-<p class="muted" id="range-note"></p>
-</section>
-<section class="controls card" aria-label="Filters">
-<input id="q" type="search" placeholder="Search name or slug" aria-label="Search by name or slug">
-<select id="cat" aria-label="Category"></select>
-<select id="chain" aria-label="Chain"></select>
-<select id="data" aria-label="Data check"></select>
-<select id="range" aria-label="Implied value range"></select>
-<button id="reset" type="button">Reset</button><button id="exp-csv" type="button">Export CSV</button><button id="exp-json" type="button">Export JSON</button>
-<p id="result-count" role="status"></p>
-<div class="sc" aria-label="Scenario (what-if)"><select id="sc-ticket" aria-label="Ticket"></select><select id="sc-drop" aria-label="Drop share"></select><select id="sc-tbill" aria-label="T-bill rate"></select><select id="sc-weeks" aria-label="Horizon"></select></div>
-<p id="chips" role="group" aria-label="Filters"></p>
-<div id="vmatrix"></div>
-<p id="scenario-line" class="muted"></p>
-<p id="best"></p>
-</section>
-<section id="detail" class="card detail" hidden aria-live="polite"></section>
-<p role="tablist" aria-label="Tables"><button type="button" class="chip on" id="tab-board">Board</button> <button type="button" class="chip" id="tab-trades">Token trades</button> <span class="legend" id="star-legend"></span></p>
-<div id="pane-board" class="tablewrap">
-<table id="board" aria-label="Ranked protocols">
-<thead><tr></tr></thead>
-<tbody id="rows"></tbody>
-</table>
-</div>
-<p id="noshow" class="muted" hidden>No rows match these filters. <button id="reset2" type="button">Reset filters</button></p>
-<div id="pane-trades" hidden>
-<p id="trades-count" class="muted"></p>
-<input id="tq" type="search" placeholder="Search token trades" aria-label="Search token trades">
-<div class="tablewrap"><table id="trades" aria-label="Protocols that record a token">
-<thead><tr><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">Market cap</th></tr></thead>
-<tbody id="trades-rows"></tbody>
-</table></div>
-</div>
-<p class="legend">Implied value = value if launches × share. Share is not a launch probability.</p>
-<p id="conf-note" class="legend"></p>
-<section id="heldout" class="card" aria-labelledby="heldout-h">
-<h2 id="heldout-h">Held out of the ranking</h2>
-<p id="heldout-reason"></p>
-<div class="tablewrap"><table id="heldout-table">
-<thead><tr><th>Protocol</th><th>Category</th><th>TVL</th><th>Tag</th></tr></thead>
-<tbody id="heldout-rows"></tbody>
-</table></div>
-</section>
-<section id="method" class="card" aria-labelledby="method-h">
-<h2 id="method-h">Methodology</h2>
-<div id="method-body"></div>
-</section>
-</main>
-<footer class="muted">
-<p>Values in whole US dollars.</p>
-</footer>
+<div id="app"></div>
 <script src="../data.js"></script>
 <script src="model.js"></script>
 <script src="app.js"></script>

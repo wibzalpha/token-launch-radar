@@ -70,13 +70,13 @@ check('watchlist coverage 40/40 shown', (await page.textContent('#coverage')).in
 check('Top-10 strip removed (cut 1)', (await page.$$('.topcard')).length === 0);
 check('board has a Value if launches column', (await page.$$eval('thead button', (bs) => bs.map((b) => b.textContent))).includes('Value if launches'));
 check('board has Verdict, Net/hour and Net-zero drop columns', (await page.$$eval('thead button', (bs) => bs.map((b) => b.textContent))).includes('Verdict') && (await page.$$eval('thead button', (bs) => bs.map((b) => b.textContent))).includes('Net/hour') && (await page.$$eval('thead button', (bs) => bs.map((b) => b.textContent))).includes('Net-zero drop'));
-check('first board row shows value-if $90M and implied $66M', (await page.$eval('#rows tr:first-child', (e) => e.textContent)).includes('$90M') && (await page.$eval('#rows tr:first-child', (e) => e.textContent)).includes('$66M'));
+check('first board row shows value-if $48M and implied $35M', (await page.$eval('#rows tr:first-child', (e) => e.textContent)).includes('$48M') && (await page.$eval('#rows tr:first-child', (e) => e.textContent)).includes('$35M'));
 // --- V5 P2/Q1: star legend by the tabs, export buttons in the controls row.
 check('star legend by the tabs names the watchlist count', (await page.textContent('#star-legend')).includes('★ = on the sealed watchlist (' + R.counts.watchlist + ')'));
 check('export buttons are visible in the controls row', await page.$eval('#exp-csv', (e) => e.offsetParent !== null) && await page.$eval('#exp-json', (e) => e.offsetParent !== null));
 // --- V4 G1/G2: accounting bar and size-curve chart render live.
 check('accounting bar has 9 buckets summing to 758', (await page.$$('#acct svg rect')).length === 9 && (await page.$eval('#acct', (e) => e.textContent)).includes('758 of 758'));
-check('size-curve chart has 128 dots, curve, band and caption', (await page.$$('#chart svg circle:not([fill="none"])')).length === 128 && (await page.$$('#chart svg polyline')).length === 1 && (await page.$$('#chart svg polygon')).length === 1 && (await page.$eval('#chart', (e) => e.textContent)).includes('Both axes are log scales'));
+check('size-curve chart has 92 dots, curve, band and caption', (await page.$$('#chart svg circle:not([fill="none"])')).length === 92 && (await page.$$('#chart svg polyline')).length === 1 && (await page.$$('#chart svg polygon')).length === 1 && (await page.$eval('#chart', (e) => e.textContent)).includes('Both axes are log scales'));
 // --- V4 G4: pills with symbols, tabular numerals.
 const verdClass = await page.$eval('#rows tr td:nth-child(10) .chip', (e) => e.className);
 check('verdict pill carries a symbol class', verdClass.split(' ').some((c) => ['vf', 'vm', 'vs'].includes(c)), verdClass);
@@ -124,7 +124,7 @@ await page.waitForFunction(() => !document.querySelector('#detail').hidden);
 const detailText = await page.$eval('#detail', (e) => e.textContent);
 check('detail USDD shows rank 4', detailText.includes('#4 USDD'));
 check('detail USDD shows implied $38M', detailText.includes('$38M'));
-check('detail USDD shows value-if $55M and share', detailText.includes('$55M') && detailText.includes('Share of comparables'));
+check('detail USDD shows value-if $33M and share', detailText.includes('$33M') && detailText.includes('Share of comparables'));
 check('detail USDD shows disclosure', detailText.includes('USDD token already trades') && detailText.includes('hypothetical for the row as recorded'));
 check('detail USDD shows range bar, not an SVG chart', (await page.$$('#detail svg')).length === 0 && (await page.$$('#detail .bar')).length === 1);
 check('detail USDD shows farm plan table (9 steps + total, Assumed cost/time)', (await page.$$('#detail table.plan-table tbody tr')).length === 10 && detailText.includes('Assumed cost') && detailText.includes('Assumed time'));
@@ -132,7 +132,7 @@ check('detail USDD shows nearest tokened peers by TVL', detailText.includes('Nea
 check('detail USDD shows the two drop-share rows, no break-even label', detailText.includes('Drop share that covers fees') && detailText.includes('Drop share for net zero') && !detailText.includes('Break-even'));
 // --- V5 Q2: sensitivity grid on the detail page (9 net cells, current marked).
 const gridCells = await page.$$eval('#detail table', (ts) => { const t = ts.find((x) => { const h = x.querySelector('thead th'); return h && h.textContent.includes('Drop / ticket'); }); return t ? t.querySelectorAll('tbody td').length : 0; });
-check('detail USDD shows the sensitivity grid (12 cells, current marked ●)', gridCells === 12 && detailText.includes('Sensitivity — net by drop share and ticket') && detailText.includes('● = the current scenario'), gridCells + ' cells');
+check('detail USDD shows the sensitivity grid (15 cells, current marked ●)', gridCells === 15 && detailText.includes('Sensitivity — net by drop share and ticket') && detailText.includes('● = the current scenario'), gridCells + ' cells');
 // --- V7 X1: header/cell alignment on the detail tables.
 await alignCheck('sensitivity grid', '.sens');
 await alignCheck('peers table', '.detail-grid > div:first-child table');
@@ -218,7 +218,7 @@ await page.goto(URL + '#filter=~~~~~MARGINAL~~nethour~-1');
 await page.waitForSelector('#rows tr');
 const nphVals = await page.$$eval('#rows tr td:nth-child(11)', (tds) => tds.map((t) => parseFloat(t.textContent.replace(/[^0-9.\-]/g, ''))));
 const nphSorted = nphVals.every((v, i) => i === 0 || v <= nphVals[i - 1] + 1e-9);
-check('direct-load sort hash restores MARGINAL + net/hour desc (106 rows)', (await rowCount()) === 106 && nphSorted && (await page.$eval('#rows tr:first-child td', (e) => e.textContent.trim())) === '144', (await rowCount()) + ' rows, first rank ' + (await page.$eval('#rows tr:first-child td', (e) => e.textContent.trim())) + ', sorted ' + nphSorted);
+check('direct-load sort hash restores MARGINAL + net/hour desc (70 rows)', (await rowCount()) === 70 && nphSorted && (await page.$eval('#rows tr:first-child td', (e) => e.textContent.trim())) === '75', (await rowCount()) + ' rows, first rank ' + (await page.$eval('#rows tr:first-child td', (e) => e.textContent.trim())) + ', sorted ' + nphSorted);
 check('direct-load sort hash fills the Net/hour preset', await page.$eval('#chips .chip[data-s="nethour"]', (e) => e.classList.contains('on')));
 check('direct-load sort hash sets aria-sort descending on Net/hour', (await page.$eval('thead button[data-sort="nethour"]', (b) => b.parentElement.getAttribute('aria-sort'))) === 'descending');
 await page.click('#chips .chip[data-s="share"]');
@@ -234,14 +234,14 @@ await page.waitForSelector('#rows tr');
 await page.selectOption('#sc-ticket', '2000');
 await page.selectOption('#sc-drop', '0.2');
 await page.waitForTimeout(200);
-check('scenario controls recompute chips to FARM 151 at ticket $2000 / drop 20%', (await page.textContent('#chips')).includes('FARM 151'), (await page.textContent('#chips')).replace(/\s+/g, ' ').trim());
-check('scenario line follows the scenario (FARM 151, $2000)', (await page.textContent('#scenario-line')).includes('FARM 151') && (await page.textContent('#scenario-line')).includes('$2000'), (await page.textContent('#scenario-line')).slice(0, 160));
+check('scenario controls recompute chips to FARM 142 at ticket $2000 / drop 20%', (await page.textContent('#chips')).includes('FARM 142'), (await page.textContent('#chips')).replace(/\s+/g, ' ').trim());
+check('scenario line follows the scenario (FARM 142, $2000)', (await page.textContent('#scenario-line')).includes('FARM 142') && (await page.textContent('#scenario-line')).includes('$2000'), (await page.textContent('#scenario-line')).slice(0, 160));
 check('scenario recompute is fast (<1s)', (await page.evaluate(() => window.__scenarioMs)) < 1000, (await page.evaluate(() => window.__scenarioMs)) + ' ms');
 check('scenario state written to the hash', (await page.evaluate(() => location.hash)).includes('sc=2000~0.2~0.04~8'));
 await page.goto(URL + '#sc=2000~0.2~0.04~8');
 await page.waitForSelector('#rows tr');
 check('direct-load scenario hash restores ticket/drop/T-bill/weeks', (await page.$eval('#sc-ticket', (e) => e.value)) === '2000' && (await page.$eval('#sc-drop', (e) => e.value)) === '0.2' && (await page.$eval('#sc-tbill', (e) => e.value)) === '0.04' && (await page.$eval('#sc-weeks', (e) => e.value)) === '8');
-check('direct-load scenario hash restores FARM 151 chips', (await page.textContent('#chips')).includes('FARM 151'));
+check('direct-load scenario hash restores FARM 142 chips', (await page.textContent('#chips')).includes('FARM 142'));
 // --- V5 P1: verdict pills render distinct glyphs (not colour alone).
 const glyphs = await page.evaluate(() => {
   const out = {};
@@ -254,9 +254,40 @@ const glyphs = await page.evaluate(() => {
 check('verdict pills show distinct glyphs (● FARM, ◆ MARGINAL, ○ SKIP)', glyphs.FARM && glyphs.FARM.includes('●') && glyphs.MARGINAL && glyphs.MARGINAL.includes('◆') && glyphs.SKIP && glyphs.SKIP.includes('○'), JSON.stringify(glyphs));
 await page.goto(URL + '#filter=~~~~~MARGINAL&sc=2000~0.2~0.04~8');
 await page.waitForSelector('#rows tr');
-check('direct-load scenario + verdict filter shows 26 MARGINAL rows', (await rowCount()) === 26, (await rowCount()) + ' rows');
+check('direct-load scenario + verdict filter shows 28 MARGINAL rows', (await rowCount()) === 28, (await rowCount()) + ' rows');
 await page.goto(URL);
 await page.waitForSelector('#rows tr');
+
+// --- V8 Part F: new blocks render, sliders restore from the hash, keyboard works.
+check('F1 summary strip shows six cards with values', (await page.$$('#summary .sumgrid > div')).length === 6 && (await page.textContent('#sum-farm')).includes('89 of 178'));
+check('F2 sentence is visible under the summary heading', (await page.textContent('#f2')).length > 80);
+check('F3 exclusions panel shows 12 rows', (await page.$$('#excl-rows tr')).length === 12);
+await page.click('#tab-ledger');
+await page.waitForSelector('#ledger-rows tr');
+check('F4 ledger tab shows 758 rows', (await page.$$('#ledger-rows tr')).length === 758);
+await page.click('#tab-board');
+check('F5 near-FARM list shows 8 rows', (await page.$$('#nearfarm a')).length === 8);
+check('F6 sliders are visible with outputs', await page.$eval('#sc-drop-r', (e) => e.offsetParent !== null) && await page.$eval('#sc-weeks-r', (e) => e.offsetParent !== null) && (await page.textContent('#sc-drop-v')).includes('%'));
+await page.goto(URL + '#sc=2000~0.2~0.04~8');
+await page.waitForSelector('#rows tr');
+check('F6 hash restore sets the slider positions', (await page.$eval('#sc-drop-r', (e) => e.value)) === '0.2' && (await page.$eval('#sc-weeks-r', (e) => e.value)) === '8');
+await page.goto(URL);
+await page.waitForSelector('#rows tr');
+await page.focus('#sc-drop-r');
+await page.keyboard.press('ArrowRight');
+await page.waitForTimeout(200);
+check('F6 slider moves by keyboard and recomputes', (await page.$eval('#sc-drop-r', (e) => e.value)) === '0.15' && (await page.textContent('#scenario-line')).includes('15%'));
+await page.goto(URL);
+await page.waitForSelector('#rows tr');
+check('F8 rank range title on the board', (await page.$eval('#rows tr td span', (e) => e.getAttribute('title'))).includes('Rank range'));
+check('F10 basket planner is visible with defaults', (await page.$eval('#bk-budget', (e) => e.value)) === '10000' && (await page.$eval('#bk-hours', (e) => e.value)) === '3');
+await page.click('#bk-go');
+await page.waitForFunction(() => document.querySelector('#bk-out').textContent.length > 0);
+check('F10 basket plans a non-empty basket', (await page.textContent('#bk-out')).includes('rows:') && (await page.textContent('#bk-out')).includes('chains:'));
+check('F11 calibration chart shows 20 bars', (await page.$$('#calib svg rect')).length === 20);
+check('F12 value ladder shows the MP placebo row', (await page.$eval('#evidence-loo', (e) => e.textContent)).includes('MP placebo'));
+check('F12 share ladder shows AUC columns', (await page.$eval('#evidence-share', (e) => e.closest('table').querySelector('thead').textContent)).includes('CV AUC'));
+check('F13 header band has a bottom border', (await page.$eval('header', (e) => getComputedStyle(e).borderBottomWidth)) === '2px');
 
 // --- V5 Q1: export — the two buttons download the filtered board.
 const ctxExp = await b.newContext({ acceptDownloads: true });
@@ -309,7 +340,7 @@ await page.goto(URL);
 await page.waitForSelector('#rows tr');
 await page.keyboard.press('Tab');
 let focused = '';
-for (let i = 0; i < 40; i++) {
+for (let i = 0; i < 48; i++) {
   focused = await page.evaluate(() => document.activeElement && document.activeElement.tagName + '.' + (document.activeElement.className || '') + ' ' + (document.activeElement.textContent || '').slice(0, 30));
   if (focused.startsWith('A.')) break;
   await page.keyboard.press('Tab');
@@ -320,7 +351,7 @@ await page.waitForFunction(() => !document.querySelector('#detail').hidden);
 check('keyboard: Enter opens the detail', (await page.$eval('#detail h2', (e) => e.textContent)).length > 0);
 
 // --- V6 W1: verdict matrix is visible on the first screen.
-check('verdict matrix is present with 9 count cells', (await page.$$('#vmatrix td')).length === 12 && (await page.$eval('#vmatrix', (e) => e.textContent)).includes('Counts by ticket x drop'));
+check('verdict matrix is present with 12 count cells', (await page.$$('#vmatrix td')).length === 15 && (await page.$eval('#vmatrix', (e) => e.textContent)).includes('Counts by ticket x drop'));
 
 // --- V6 W4: light/dark toggle — works from file://, persists, fresh light,
 // WCAG AA (>= 4.5:1) in both themes, 380px no overflow in dark too.

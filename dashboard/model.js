@@ -52,7 +52,12 @@
     if (VERSION_RE.test(p.name)) return 'version';
     return null;
   }
-  function tokTable(protocols, asOf) {
+  // V8 Part B (tools/prereg-v8.md): comparables pass the SAME product
+  // screen as board candidates. A token whose representative (largest-TVL)
+  // row fails the screen is not a comparable and leaves the table. T is
+  // the tables object; callers without it get the unscreened table
+  // (diagnostics only — the live board always passes T).
+  function tokTable(protocols, asOf, T) {
     var byToken = {};
     var keys = [];
     for (var i = 0; i < protocols.length; i++) {
@@ -69,6 +74,7 @@
     for (var k = 0; k < keys.length; k++) {
       var tok = byToken[keys[k]];
       if (!tok.mcaps.length || tok.maxTvl <= 0 || !tok.row) continue;
+      if (T && prodExcl(tok.row, T) !== null) continue;
       var listed = parseDay(tok.row.listed_at);
       out.push({ name: tok.row.name, slug: tok.row.slug, category: tok.row.category,
         mcap: median(tok.mcaps), tvl: tok.maxTvl, symbol: tok.row.symbol,
@@ -114,7 +120,7 @@
     }
     return { n: w.n, cov50: c50 / w.n, cov80: c80 / w.n, med: median(w.res.map(function (r) { return Math.exp(Math.abs(r)); })) };
   }
-  // Live value ladder, M1-M2 only (as in tools/v2-audit.mjs). M0/M3-M6
+  // Live value ladder, M1-M2 only (as in tools/v8-partb.mjs). M0/M3-M6
   // stay recorded: their OLS + pooling code does not fit the dossier.
   // M1: flat global median ratio, winsorized [0.001, 5].
   function predM1(train, t) { return t.tvl * median(train.map(function (u) { return Math.max(0.001, Math.min(5, u.mcap / u.tvl)); })); }
@@ -280,7 +286,7 @@
     var protocols = snapshot.protocols, asOf = parseDay(snapshot.as_of), floor = snapshot.floor_usd;
     var watchlist = {};
     for (var wi = 0; wi < snapshot.watchlist.length; wi++) watchlist[snapshot.watchlist[wi]] = 1;
-    var tokens = tokTable(protocols, asOf);
+    var tokens = tokTable(protocols, asOf, T);
     var candidates = [], held = [], excluded = { category: 0, word: 0, exchange: 0, version: 0 };
     var tokSet = 0;
     for (var i = 0; i < protocols.length; i++) {

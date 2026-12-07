@@ -33,7 +33,7 @@ console.log('baseline fit: a=' + fit.a.toFixed(4) + ' b=' + fit.b.toFixed(4) + '
 
 // Slope standard error from the OLS residuals (closed form, same tokens).
 // as_of is null here: ageDays is not used by the fit, only tvl and mcap.
-const toks = M.tokTable(snap.protocols, null);
+const toks = M.tokTable(snap.protocols, null, TABLES);
 const n = toks.length;
 let sx = 0, sy = 0, sxx = 0, sxy = 0;
 for (const t of toks) { const x = Math.log(t.tvl / 1e8), y = Math.log(t.mcap); sx += x; sy += y; sxx += x * x; sxy += x * y; }

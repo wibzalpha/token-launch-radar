@@ -12,14 +12,15 @@ const URL = 'file://' + OUT + '/dashboard/index.html';
 const PROJ = '/home/hatch/workspace/proyek/token-radar-01';
 const R = JSON.parse(readFileSync(OUT + '/data.js', 'utf8').replace(/^window.RADAR=/, '').replace(/;\s*$/, ''));
 const B = JSON.parse(readFileSync(OUT + '/board.json', 'utf8'));
-const AUDIT = JSON.parse(readFileSync(PROJ + '/v2-audit.json', 'utf8'));
+const V8B = JSON.parse(readFileSync(PROJ + '/v8-partb.json', 'utf8'));
+const AUDIT = { looErr: Object.fromEntries(Object.keys(V8B.loo).map((k) => [k, V8B.loo[k].medMiss])), wfErr: Object.fromEntries(Object.keys(V8B.wf).map((k) => [k, V8B.wf[k].medMiss])) };
 const SHARE_AUDIT = JSON.parse(readFileSync(PROJ + '/v2b-share.json', 'utf8'));
 // Node's own copy of the model, for the verdict/net comparison (V2-C Part B)
 // and the filtered-story counts.
 globalThis.window = {};
 await import('/home/hatch/workspace/token-radar/dashboard/model.js');
 const M = globalThis.RadarModel;
-const SC = { ticket: 500, drop: 0.10, tbill: 0.04, weeks: 8, valueOfTime: 10 };
+const SC = { ticket: 2000, drop: 0.10, tbill: 0.04, weeks: 8, valueOfTime: 10 };
 function nphFmt(v) { return (v < 0 ? '-$' : '$') + Math.abs(v).toFixed(2) + '/h'; }
 function nodeVerdict(a) { return M.netEconomics(a, SC).verdict; }
 const bySlug = {};
@@ -88,12 +89,12 @@ check('verdict chips match Node counts at defaults', chips.includes('FARM ' + vc
 // --- F2 (V2-D): the scenario line under the chips, computed live.
 const scLine = await page.textContent('#scenario-line');
 check('scenario line states the what-if, the FARM count and the launch-only limit',
-  scLine.includes('$500') && scLine.includes('10%') && scLine.includes('4%') && scLine.includes('8 weeks') &&
-  scLine.includes('FARM 0') && scLine.includes('$10/hour') && scLine.includes('only if a token launches'), scLine.slice(0, 200));
+  scLine.includes('$2000') && scLine.includes('10%') && scLine.includes('4%') && scLine.includes('8 weeks') &&
+  scLine.includes('FARM 89') && scLine.includes('$10/hour') && scLine.includes('only if a token launches'), scLine.slice(0, 200));
 await page.goto(URL + '#sc=2000~0.2~0.04~8');
 await page.waitForSelector('#rows tr');
 const scLine2 = await page.textContent('#scenario-line');
-check('scenario line follows a changed scenario (FARM 151)', scLine2.includes('$2000') && scLine2.includes('20%') && scLine2.includes('FARM 151'), scLine2.slice(0, 200));
+check('scenario line follows a changed scenario (FARM 142)', scLine2.includes('$2000') && scLine2.includes('20%') && scLine2.includes('FARM 142'), scLine2.slice(0, 200));
 await page.goto(URL);
 await page.waitForSelector('#rows tr');
 // --- F3 (V2-D): exactly one verdict chip filled, tabs show the active pane.
@@ -118,16 +119,16 @@ check('proof: shares match 178/178', (proofText.match(/178\/178/g) || []).length
 check('proof: ranks run 1..178', proofText.includes('ranks 1..178'));
 check('proof: watchlist covered 40/40', proofText.includes('watchlist 40/40'));
 check('proof: ledger 758', proofText.includes('ledger 758'));
-check('proof: held-out error size curve vs flat median', proofText.includes('×3.40') && proofText.includes('×5.07'));
+check('proof: held-out error size curve vs flat median', proofText.includes('×3.27') && proofText.includes('×4.65'));
 const refitM = proofText.match(/refit ([\d.]+)s/);
 check('proof: live refit time shown and under 3s', refitM !== null && parseFloat(refitM[1]) < 3, refitM ? refitM[1] + 's' : 'no time shown');
 check('evidence heading says live and recorded †', (await page.textContent('#evidence-h')).includes('live') && (await page.textContent('#evidence-h')).includes('†'));
-// --- V4 G2: size-curve chart — 128 tokened dots, 178 ranked on the curve,
+// --- V4 G2: size-curve chart — 92 tokened dots, 178 ranked on the curve,
 // fitted curve + 50% band, log-scale caption.
-check('size-curve chart has 128 tokened dots', (await page.$$('#chart svg circle:not([fill="none"])')).length === 128);
+check('size-curve chart has 92 tokened dots', (await page.$$('#chart svg circle:not([fill="none"])')).length === 92);
 check('size-curve chart marks the 178 ranked rows on the curve', (await page.$$('#chart svg circle[fill="none"]')).length === 178);
 check('size-curve chart has a fitted curve and a 50% band', (await page.$$('#chart svg polyline')).length === 1 && (await page.$$('#chart svg polygon')).length === 1);
-check('size-curve caption names the 128 dots and the log scales', (await page.$eval('#chart', (e) => e.textContent)).includes('128 tokened protocols') && (await page.$eval('#chart', (e) => e.textContent)).includes('log scales'));
+check('size-curve caption names the 92 dots and the log scales', (await page.$eval('#chart', (e) => e.textContent)).includes('92 tokened protocols') && (await page.$eval('#chart', (e) => e.textContent)).includes('log scales'));
 // --- V4 G5: tier chips, click + hash restore.
 const tierChips = await page.$$eval('#chips .chip[data-t]', (cs) => cs.map((c) => c.textContent.trim()));
 check('tier chips: All, Watchlist, Early, Off-list', tierChips.length === 4 && tierChips.includes('Watchlist') && tierChips.includes('Early') && tierChips.includes('Off-list'), tierChips.join(', '));
@@ -146,7 +147,7 @@ await page.goto(URL + '#filter=~~~~~MARGINAL~~nethour~-1');
 await page.waitForSelector('#rows tr');
 const margNph = R.rows.filter((a) => nodeVerdict(a) === 'MARGINAL').map((a) => [a, M.netEconomics(a, SC).netPerHour]).sort((x, y) => y[1] - x[1]);
 const firstRank = await page.$eval('#rows tr td', (td) => td.textContent.trim());
-check('sort state restores on direct load (MARGINAL, net/hour desc)', (await page.textContent('#result-count')).includes('106 of 178') && firstRank === String(R.rows.indexOf(margNph[0][0]) + 1), 'first rank ' + firstRank + ', expected ' + (R.rows.indexOf(margNph[0][0]) + 1));
+check('sort state restores on direct load (MARGINAL, net/hour desc)', (await page.textContent('#result-count')).includes('70 of 178') && firstRank === String(R.rows.indexOf(margNph[0][0]) + 1), 'first rank ' + firstRank + ', expected ' + (R.rows.indexOf(margNph[0][0]) + 1));
 const sortOn = await page.$$eval('#chips .chip[data-s]', (cs) => cs.filter((c) => c.classList.contains('on')).map((c) => c.textContent.trim()));
 check('Net/hour preset is filled on direct load', sortOn.length === 1 && sortOn[0] === 'Net/hour', sortOn.join(', '));
 const topShare = R.rows.filter((a) => nodeVerdict(a) === 'MARGINAL').slice().sort((x, y) => y[17] - x[17])[0];
@@ -161,20 +162,20 @@ await page.waitForTimeout(400);
 check('Off-list tier shows the held-out message, empty board', (await page.textContent('#result-count')).includes('20 held out') && (await page.$$('#rows tr')).length === 0);
 await page.goto(URL);
 await page.waitForSelector('#rows tr');
-// --- V6 W1: verdict matrix — 9 live counts from the same verdict function,
+// --- V6 W1: verdict matrix — 12 live counts from the same verdict function,
 // current scenario cell marked; caption states the what-if + defaults.
 const mxCells = await page.$$eval('#vmatrix td', (tds) => tds.map((t) => t.textContent.trim()));
-let mxOk = mxCells.length === 12;
+let mxOk = mxCells.length === 15;
 for (let di = 0; di < 3 && mxOk; di++) {
-  for (let ti = 0; ti < 3; ti++) {
+  for (let ti = 0; ti < 4; ti++) {
     const c = [0, 0, 0];
     for (const a of R.rows) { const v = M.netEconomics(a, { ticket: R.scenario.tickets[ti], drop: R.scenario.drops[di], tbill: SC.tbill, weeks: SC.weeks }).verdict; c['FMS'.indexOf(v[0])]++; }
     const want = 'F' + c[0] + ' M' + c[1] + ' S' + c[2];
     const marked = R.scenario.tickets[ti] === SC.ticket && R.scenario.drops[di] === SC.drop;
-    if (mxCells[di * 4 + ti + 1] !== (marked ? '● ' + want : want)) mxOk = false;
+    if (mxCells[di * 5 + ti + 1] !== (marked ? '● ' + want : want)) mxOk = false;
   }
 }
-check('verdict matrix: 9 counts equal Node netEconomics, current cell marked ●', mxOk, mxCells.join(' | '));
+check('verdict matrix: 12 counts equal Node netEconomics, current cell marked ●', mxOk, mxCells.join(' | '));
 check('verdict matrix caption: what-if only if a token launches, defaults unchanged', (await page.$eval('#vmatrix', (e) => e.textContent)).includes('What-if only if a token launches') && (await page.$eval('#vmatrix', (e) => e.textContent)).includes('defaults unchanged'));
 // --- V6 W2: net-zero drop column — values equal Node breakevenNet, sortable.
 const beCells = await page.$$eval('#rows tr td:last-child', (tds) => tds.slice(0, 5).map((t) => t.textContent.trim()));
@@ -190,17 +191,17 @@ await page.goto(URL);
 await page.waitForSelector('#rows tr');
 const evSection = await page.$eval('#evidence', (e) => e.textContent);
 check('evidence section never claims "every number" is live', !/every number/i.test(evSection));
-check('evidence legend names both audit scripts', evSection.includes('tools/v2-audit.mjs') && evSection.includes('tools/v2b-share.mjs'));
+check('evidence legend names both audit scripts', evSection.includes('tools/v8-partb.mjs') && evSection.includes('tools/v2b-share.mjs'));
 const evRows = await page.$$eval('#evidence-loo tr', (rs) => rs.map((r) => r.textContent));
-check('evidence table: 7 models, M2 size curve is the winner', evRows.length === 7 && evRows.some((t) => t.includes('M2 size curve')) && (await page.$eval('#evidence-loo tr.winner', (e) => e.textContent)).includes('M2'));
+check('evidence table: 8 models, M2 size curve is the winner', evRows.length === 8 && evRows.some((t) => t.includes('M2 size curve')) && evRows.some((t) => t.includes('MP placebo')) && (await page.$eval('#evidence-loo tr.winner', (e) => e.textContent)).includes('M2'));
 // Value ladder (V3 F1): M1/M2 are LIVE (recomputed in the browser, no †);
 // M0/M3-M6 are recorded from the audit, marked †. All seven rows must equal
 // the audit within 0.01 (the live M1/M2 reproduce it exactly). Compare
-// numerically, not by 2-decimal strings (5.035 prints as 5.04 while the
-// full-precision audit 5.0348 prints as 5.03).
-const looKeys = ['M0', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6'];
+// numerically, not by 2-decimal strings (4.865 prints as 4.87 while the
+// full-precision audit 4.8649 prints as 4.86).
+const looKeys = ['M0', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'MP'];
 let valRecOk = true;
-for (let idx = 0; idx < 7; idx++) {
+for (let idx = 0; idx < 8; idx++) {
   const k = looKeys[idx];
   const nums = evRows[idx].match(/×([\d.]+)/g).map((s) => parseFloat(s.slice(1)));
   const live = (idx === 1 || idx === 2);
@@ -218,9 +219,9 @@ for (let s = 0; s <= 5; s++) {
   if (s >= 1 && R.shareLadder.rows[s].sign !== SHARE_AUDIT.boot[s].same) dataRecOk = false;
 }
 check('recorded cells in data.js equal the audit JSONs', dataRecOk);
-const auditHash = createHash('sha256').update(readFileSync('/home/hatch/workspace/token-radar/tools/v2-audit.mjs')).digest('hex');
+const auditHash = createHash('sha256').update(readFileSync('/home/hatch/workspace/token-radar/tools/v8-partb.mjs')).digest('hex');
 const shareHash = createHash('sha256').update(readFileSync('/home/hatch/workspace/token-radar/tools/v2b-share.mjs')).digest('hex');
-check('audit scripts match the hashes named in the evidence legend', auditHash === 'bc5563ec551f4c297b47b3a21676464163c56aba49046ff48c47b9f825248b89' && shareHash === 'cbae76adb0807e243ae34859b75d7c1404d66e05571fd6d0ef1b3339068aa26b', auditHash.slice(0, 8) + '/' + shareHash.slice(0, 8));
+check('audit scripts match the hashes named in the evidence legend', auditHash === '516d9f4f0ed1f8f38aba36cf62a4edecb78d06e77da2b69775855c4e5a4f3411' && shareHash === 'cbae76adb0807e243ae34859b75d7c1404d66e05571fd6d0ef1b3339068aa26b', auditHash.slice(0, 8) + '/' + shareHash.slice(0, 8));
 const shRows = await page.$$eval('#evidence-share tr', (rs) => rs.map((r) => r.textContent));
 check('share ladder: 6 models, S3 is the winner', shRows.length === 6 && shRows.some((t) => t.includes('S3 + growth')) && (await page.$eval('#evidence-share tr.winner', (e) => e.textContent)).includes('S3'));
 check('share ladder: S3 Brier values match the audit', shRows[3].includes('0.209') && shRows[3].includes('0.224'));
@@ -238,6 +239,13 @@ for (let s = 1; s <= 5; s++) {
   if (!shRows[s].includes(SHARE_AUDIT.boot[s].same + '/100†')) signOk = false;
 }
 check('share ladder: every Sign count recorded from the audit, marked †', signOk);
+// F12: share-ladder AUC columns equal the Part B audit (CV + WF), marked †.
+let aucOk = true;
+for (let s = 0; s <= 5; s++) {
+  if (!shRows[s].includes(V8B.shareCv[String(s)].auc.toFixed(3)) || !shRows[s].includes(V8B.shareWf[String(s)].auc.toFixed(3))) aucOk = false;
+}
+check('share ladder: AUC columns equal the audit (CV + WF), marked †', aucOk);
+check('share ladder: 7 columns (Model, CV, WF, CV AUC, WF AUC, Sign, Verdict)', (await page.$eval('#evidence-share', (tb) => [...tb.closest('table').querySelectorAll('thead th')].map((t) => t.textContent))).join('|') === 'Model|CV|WF|CV AUC|WF AUC|Sign|Verdict');
 const covRows = await page.$$eval('#evidence-cov tr', (rs) => rs.map((r) => r.textContent));
 check('coverage table: 50% and 80% intervals shown', covRows.length === 2 && covRows[0].includes('50%') && covRows[1].includes('80%'));
 // --- V3: seal (F2), best-in-scenario (F3).
@@ -275,7 +283,8 @@ const posExpect = 'TVL: ' + ordC(Math.round(leC(tvAll, d[3]) / R.rows.length * 1
   ' · 7-day change: ' + ordC(leC(cgAll, d[4])) + ' of ' + cgAll.length +
   ' · age: ' + ordC(leC(agAll, d[5])) + ' of ' + agAll.length +
   ' · share rank ' + (1 + R.rows.filter((r) => r[17] > d[17]).length) + ' of ' + R.rows.length +
-  ' · value-if rank ' + (1 + R.rows.filter((r) => r[18] > d[18]).length) + ' of ' + R.rows.length;
+  ' · value-if rank ' + (1 + R.rows.filter((r) => r[18] > d[18]).length) + ' of ' + R.rows.length +
+  ' · rank range ' + R.rankRange[vedaRank - 1][0] + '–' + R.rankRange[vedaRank - 1][1] + ' of ' + R.rows.length + ' (200 seeded bootstrap refits)';
 check('2-detail position line (percentiles + ranks, from the data)', dt.includes(posExpect), posExpect);
 check('2-detail position definition is stated once', dt.includes('Position: TVL is a percentile') && dt.includes('ranks from the smallest') && dt.includes('ranks from the largest'));
 const peerRows = await page.$$eval('#detail table', (ts) => { const t = ts.find((x) => x.querySelectorAll('thead th').length === 5); return t ? [...t.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll('td')].map((d) => d.textContent.trim())) : []; });
@@ -290,8 +299,8 @@ check('2-detail peers note says peers do not set the value', dt.includes('Peers 
 // --- V4 G4: verdict/data pills carry a symbol (not colour alone); S tags boxed.
 const verdChipClass = await page.$eval('#rows tr td:nth-child(10) .chip', (e) => e.className);
 check('verdict pill carries a symbol class (not colour alone)', verdChipClass.split(' ').some((c) => ['vf', 'vm', 'vs'].includes(c)), verdChipClass);
-// --- V5 P1: verdict pills render distinct glyphs (not colour alone). FARM
-// is 0 at the default scenario, so read the glyphs at the aggressive one.
+// --- V5 P1: verdict pills render distinct glyphs (not colour alone). Read
+// the glyphs at the aggressive scenario, where all three verdicts appear.
 await page.goto(URL + '#sc=2000~0.2~0.04~8');
 await page.waitForSelector('#rows tr');
 const glyphs = await page.evaluate(() => {
@@ -318,19 +327,19 @@ check('2-detail drop-share rows match Node netEconomics (Veda)', dt.includes('Dr
 // same netEconomics; the current scenario cell is marked ●.
 function moneyC(v) { const s = v < 0 ? '-' : ''; const x = Math.abs(v); return s + (x >= 1000 ? fmt(x) : '$' + x.toFixed(2)); }
 const gridTables = await page.$$eval('#detail table', (ts) => { const t = ts.find((x) => { const h = x.querySelector('thead th'); return h && h.textContent.includes('Drop / ticket'); }); return t ? [...t.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll('td')].map((c) => c.textContent.trim())) : []; });
-let gridOk = gridTables.length === 3 && gridTables.every((r) => r.length === 4);
+let gridOk = gridTables.length === 3 && gridTables.every((r) => r.length === 5);
 for (let i = 0; i < 3; i++) {
   const drop = [0.05, 0.10, 0.20][i];
   if (gridTables[i][0] !== Math.round(drop * 100) + '%') gridOk = false;
-  for (let j = 0; j < 3; j++) {
-    const tk = [200, 500, 2000][j];
+  for (let j = 0; j < 4; j++) {
+    const tk = [200, 500, 2000, 5000][j];
     const g = M.netEconomics(d, { ticket: tk, drop: drop, tbill: SC.tbill, weeks: SC.weeks, valueOfTime: SC.valueOfTime });
     const expect = (tk === SC.ticket && drop === SC.drop ? '● ' : '') + moneyC(g.net);
     if (gridTables[i][j + 1] !== expect) gridOk = false;
   }
 }
-check('2-detail sensitivity grid: 9 net values equal Node netEconomics, current cell marked', gridOk, JSON.stringify(gridTables));
-check('2-detail sensitivity grid current cell equals the Net row', gridTables[1] && gridTables[1][2] === '● ' + moneyC(neV.net), gridTables[1] ? gridTables[1][2] : 'no grid');
+check('2-detail sensitivity grid: 12 net values equal Node netEconomics, current cell marked', gridOk, JSON.stringify(gridTables));
+check('2-detail sensitivity grid current cell equals the Net row', gridTables[1] && gridTables[1][3] === '● ' + moneyC(neV.net), gridTables[1] ? gridTables[1][3] : 'no grid');
 // Net-zero identity for every row (Node): at the net-zero share the net is
 // zero within a cent; at the fees share the drop equals the fees.
 let beBad = 0, beDetail = '';
@@ -414,9 +423,9 @@ const c = R.counts;
 const excludedTotal = c.excluded.category + c.excluded.word + c.excluded.exchange + c.excluded.version;
 check('judge note: 178 protocols', judge.includes(R.rows.length + ' protocols'));
 check('judge note: snapshot as_of', judge.includes(R.as_of));
-check('judge note: size-curve slope b = 0.52 (stated in the formula)', judge.includes('0.52 x ln(TVL') && Math.abs(R.fit.b - 0.52) < 0.01);
+check('judge note: size-curve slope b = 0.39 (stated in the formula)', judge.includes('0.39 x ln(TVL') && Math.abs(R.fit.b - 0.39) < 0.01);
 check('judge note: three numbers, implied = value x share', judge.includes('Implied value = value × share'));
-check('judge note: live vs recorded with dagger and audit scripts', judge.includes('marked †') && judge.includes('tools/v2-audit.mjs') && judge.includes('tools/v2b-share.mjs'));
+check('judge note: live vs recorded with dagger and audit scripts', judge.includes('marked †') && judge.includes('tools/v8-partb.mjs') && judge.includes('tools/v2b-share.mjs'));
 check('judge note: funnel numbers', [c.protocols, c.tokSet, c.protocols - c.tokSet, excludedTotal, c.heldOut, c.board].every((n) => judge.includes(String(n))) && judge.includes('Watchlist 40/40'));
 const rwaCompleteCount = R.rows.filter((a) => a[2] === 'RWA' && a[9] === 'complete').length;
 check('judge note: cohort average counts no-token protocols as zero (F4)', judge.includes('counting protocols that record no token as zero'));
@@ -500,8 +509,8 @@ const judgeNums = [
   'OLS on ' + R.fit.n + ' tokens', 'logistic on ' + R.shareTokens.length,
   'beta years ' + beta[1].toFixed(2), 'ln TVL ' + beta[2].toFixed(2), 'growth ' + beta[3].toFixed(2),
   '416 tokened kept apart', '8 steps per row', '12 sortable columns',
-  'MARGINAL + Risk Curators: 25 rows',
-  '56% walk-forward (n=48)', '758', '416', '342', '144 removed', '20 held out', '178 ranked',
+  'MARGINAL + Risk Curators: 10 rows',
+  '60% walk-forward (n=35)', '758', '416', '342', '144 removed', '20 held out', '178 ranked',
   'FARM ' + vcJ.FARM + ', MARGINAL ' + vcJ.MARGINAL + ', SKIP ' + vcJ.SKIP,
   "Implied value is this entry's claim, not a forecast",
 ];
@@ -511,6 +520,116 @@ await page.goto(URL + '#detail=veda');
 await page.waitForFunction(() => !document.querySelector('#detail').hidden);
 const vedaTotal = await page.$eval('.plan-table tbody tr:last-child', (e) => e.textContent);
 check('judge note Veda plan total equals the rendered detail', judgeMd.includes('$0.17') && judgeMd.includes('185 min + 6 wk') && vedaTotal.includes('$0.17') && vedaTotal.includes('185 min + 6 wk'), vedaTotal.replace(/\s+/g, ' ').trim());
+// --- V8 Part F: F1–F13 blocks.
+// F1 summary cards: live refit + live counts, share quality recorded.
+const toksF = R.fitTokens.map((t) => ({ tvl: t[0], mcap: t[1], ageDays: t[2], slug: t[3], category: t[4], chg: t[5], nchains: t[6] }));
+const looF = M.looStats(toksF);
+const resF = looF.residuals.slice().sort((x, y) => x - y);
+const wfF = M.wfCov(toksF, M.quantile(resF, 0.25), M.quantile(resF, 0.75), M.quantile(resF, 0.10), M.quantile(resF, 0.90));
+await page.goto(URL);
+await page.waitForSelector('#rows tr');
+check('F1 summary: held-out miss + range honesty match the live refit', (await page.textContent('#sum-miss')).includes('×' + looF.m2.toFixed(2)) && (await page.textContent('#sum-miss')).includes('×' + wfF.med.toFixed(2)) && (await page.textContent('#sum-range')).includes(Math.round(wfF.cov50 * 100) + '%'));
+check('F1 summary: share quality (Brier + AUC, recorded) + terms + FARM + watchlist', (await page.textContent('#sum-share')).includes('0.209') && (await page.textContent('#sum-share')).includes('0.723') && (await page.textContent('#sum-terms')).includes('M2') && (await page.textContent('#sum-terms')).includes('S3') && (await page.textContent('#sum-farm')).includes('89 of 178') && (await page.textContent('#sum-watch')).includes('40/40'));
+check('F2: one sentence names TVL, 7-day growth and time with no token', (await page.textContent('#f2')).includes('TVL') && (await page.textContent('#f2')).includes('seven-day growth') && (await page.textContent('#f2')).includes('how long'));
+// F3 exclusions: 172 tokened fail the screen; largest first, with reasons.
+check('F3 exclusions: 172 tokened, 105 category / 65 version, largest first', (await page.textContent('#excl-note')).includes('172') && (await page.textContent('#excl-note')).includes('105 category') && (await page.textContent('#excl-note')).includes('65 version') && (await page.$eval('#excl-rows tr td', (td) => td.textContent)).includes('Binance CEX'));
+check('F3 exclusions: 12 rows, each with a reason', (await page.$$('#excl-rows tr')).length === 12);
+// F4 ledger: 758 rows, buckets sum to 758, search works.
+await page.click('#tab-ledger');
+await page.waitForSelector('#ledger-rows tr');
+check('F4 ledger: 758 rows, buckets sum to 758 of 758 screened', (await page.textContent('#ledger-count')).includes('758 of 758') && (await page.textContent('#ledger-count')).includes('buckets sum to 758'));
+await page.fill('#lq', 'veda');
+await page.waitForFunction(() => document.querySelectorAll('#ledger-rows tr').length === 1);
+check('F4 ledger search finds the one Veda row', (await page.$eval('#ledger-rows tr td', (td) => td.textContent)).includes('Veda'));
+await page.fill('#lq', '');
+await page.waitForFunction(() => document.querySelectorAll('#ledger-rows tr').length === 758);
+await page.click('#tab-board');
+// F5: default-change disclosure + near-FARM list.
+check('F5 disclosure names the $500 → $2,000 default change, rule unchanged', (await page.textContent('#f5note')).includes('$500 → $2,000') && (await page.textContent('#f5note')).includes('verdict rule unchanged') && (await page.textContent('#f5note')).includes('FARM 89'));
+const margByNph = R.rows.filter((a) => nodeVerdict(a) === 'MARGINAL').map((a) => [a, M.netEconomics(a, SC).netPerHour]).sort((x, y) => y[1] - x[1]);
+const nfText = await page.textContent('#nearfarm');
+check('F5 near-FARM: 8 rows, closest first, hurdle + gap named', (await page.$$('#nearfarm a')).length === 8 && nfText.includes(margByNph[0][0][1]) && nfText.includes('$10/h hurdle') && nfText.includes('short $' + (10 - margByNph[0][1]).toFixed(2) + '/h'));
+check('F5 judge note discloses the changed default', judge.includes('V8 changed the default ticket $500 → $2,000'));
+// F6 sliders: drop slider drives the scenario live, state in the hash, under 1s.
+await page.$eval('#sc-drop-r', (el) => { el.value = '0.2'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+await page.waitForFunction(() => document.querySelector('#scenario-line').textContent.includes('20%'));
+const scMs = await page.evaluate(() => window.__scenarioMs);
+check('F6 drop slider recomputes live in under 1s, state in the hash', scMs < 1000 && (await page.evaluate(() => location.hash)).includes('sc=2000~0.2'), scMs + 'ms');
+await page.$eval('#sc-weeks-r', (el) => { el.value = '12'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+await page.waitForFunction(() => document.querySelector('#scenario-line').textContent.includes('12 weeks'));
+await page.goto(URL + '#sc=2000~0.2~0.04~8');
+await page.waitForSelector('#rows tr');
+check('F6 slider positions restore from the hash', (await page.$eval('#sc-drop-r', (e) => e.value)) === '0.2' && (await page.$eval('#sc-drop', (e) => e.value)) === '0.2' && (await page.$eval('#sc-weeks-r', (e) => e.value)) === '8');
+await page.goto(URL);
+await page.waitForSelector('#rows tr');
+// F7 plan columns: When / What / Assumed cost / Assumed time / Transactions.
+await page.goto(URL + '#detail=veda');
+await page.waitForFunction(() => !document.querySelector('#detail').hidden);
+const planHeads = await page.$$eval('#detail .plan-table thead th', (ths) => ths.map((t) => t.textContent.trim()));
+check('F7 plan columns: When, What, Assumed cost, Assumed time, Transactions', planHeads.join('|') === 'When|What|Assumed cost|Assumed time|Transactions');
+const planCells = await page.$$eval('#detail .plan-table tbody tr', (rs) => rs.map((r) => [...r.querySelectorAll('td')].map((c) => c.textContent.trim())));
+check('F7 plan: weekly-repeat row + exit-trigger row labelled by week', planCells[6][0].startsWith('Weekly, wk 1–') && planCells[7][0].startsWith('After wk '));
+const metaV = d[24], midV = (metaV[2] + metaV[3]) / 2;
+let totTxV = 0;
+for (const s of d[23]) totTxV += s[1] === 0 ? 0 : Math.round(s[1] / midV);
+let txOk = planCells[9][4] === totTxV + ' tx';
+for (let k = 0; k < 9; k++) { const s = k === 0 ? [0, 0, 0, 0] : d[23][k - 1]; if (planCells[k][4] !== (s[1] === 0 ? 0 : Math.round(s[1] / midV)) + ' tx') txOk = false; }
+check('F7 plan transactions: per-step tx counts sum to the total', txOk, 'total ' + planCells[9][4] + ', expected ' + totTxV + ' tx');
+// F8 rank ranges: 178 rows, each contains its rank; board title shows it.
+check('F8 rank ranges: 178 rows, each contains its rank', R.rankRange.length === 178 && R.rankRange.every((rr, i) => rr[0] <= i + 1 && i + 1 <= rr[1]));
+await page.goto(URL);
+await page.waitForSelector('#rows tr');
+check('F8 board rank cell carries the bootstrap rank range in its title', (await page.$eval('#rows tr td span', (e) => e.getAttribute('title'))).includes('Rank range ' + R.rankRange[0][0] + '–' + R.rankRange[0][1]));
+// F9 why-not-FARM: failing hurdle + smallest flipping change; FARM rows: none.
+const firstMarg = R.rows.find((a) => nodeVerdict(a) === 'MARGINAL');
+await page.goto(URL + '#detail=' + firstMarg[0]);
+await page.waitForFunction(() => !document.querySelector('#detail').hidden);
+const dtM = await page.$eval('#detail', (e) => e.textContent);
+let flipExp = '';
+for (const [nm, sc2] of [['drop 15%', { ...SC, drop: 0.15 }], ['drop 20%', { ...SC, drop: 0.20 }], ['ticket $5,000', { ...SC, ticket: 5000 }], ['4 weeks', { ...SC, weeks: 4 }]]) {
+  if (M.netEconomics(firstMarg, sc2).verdict === 'FARM') { flipExp = nm; break; }
+}
+check('F9 why-not-FARM names the failing hurdle + the smallest flipping change', dtM.includes('fails net/hour ≥ $10') && (flipExp ? dtM.includes('flips to FARM at ' + flipExp) : dtM.includes('no single change flips it')), 'expected flip: ' + (flipExp || 'none'));
+const firstFarm = R.rows.find((a) => nodeVerdict(a) === 'FARM');
+await page.goto(URL + '#detail=' + firstFarm[0]);
+await page.waitForFunction(() => !document.querySelector('#detail').hidden);
+check('F9 FARM rows carry no why-not', !(await page.$eval('#detail', (e) => e.textContent)).includes('fails net/hour'));
+// F10 basket: greedy picks + totals equal Node.
+await page.goto(URL);
+await page.waitForSelector('#rows tr');
+await page.fill('#bk-budget', '10000');
+await page.fill('#bk-hours', '3');
+await page.click('#bk-go');
+await page.waitForFunction(() => document.querySelector('#bk-out').textContent.length > 0);
+const bkText = await page.textContent('#bk-out');
+const byNph = R.rows.map((a) => [a, M.netEconomics(a, SC)]).sort((x, y) => y[1].netPerHour - x[1].netPerHour);
+let bSpent = 0, bHrs = 0, bFees = 0, bNet = 0; const bPick = [];
+for (const [a, ne] of byNph) {
+  if (ne.netPerHour <= 0) continue;
+  if (bSpent + SC.ticket + ne.fees > 10000 || bHrs + ne.hours > 24) continue;
+  bPick.push(a); bSpent += SC.ticket + ne.fees; bHrs += ne.hours; bFees += ne.fees; bNet += ne.net;
+}
+const bChains = [...new Set(bPick.flatMap((a) => a[16]))].sort().join(', ');
+check('F10 basket: greedy picks + totals equal Node', bkText.includes(bPick.length + ' rows:') && bkText.includes('total hours ' + bHrs.toFixed(1)) && bkText.includes('fees ' + moneyC(bFees)) && bkText.includes('net ' + moneyC(bNet)) && bkText.includes('chains: ' + bChains), bPick.length + ' rows, hours ' + bHrs.toFixed(1));
+// F11 calibration chart: 20 bars, heights match the share model within 2px.
+check('F11 calibration chart: 20 bars (predicted + observed, 10 bins)', (await page.$$('#calib svg rect')).length === 20);
+const sfC = { beta: R.shareFit.beta, medY: R.shareFit.medY, stage: 3 };
+const binsC = Array.from({ length: 10 }, () => [0, 0, 0]);
+for (const t of R.shareTokens) {
+  const p = M.shareOf(sfC, { tvl: t[0], ageDays: t[1], chg: t[2], nchains: t[3], category: t[4] });
+  const b = Math.min(9, Math.floor(p * 10));
+  binsC[b][0]++; binsC[b][1] += p; binsC[b][2] += t[5];
+}
+const heights = await page.$$eval('#calib svg rect', (rs) => rs.map((r) => parseFloat(r.getAttribute('height'))));
+let calOk = true;
+binsC.forEach((b, j) => {
+  const n = b[0], pr = n ? b[1] / n : 0, ob = n ? b[2] / n : 0;
+  if (Math.abs(heights[j * 2] - Math.trunc(pr * 90)) > 2 || Math.abs(heights[j * 2 + 1] - Math.trunc(ob * 90)) > 2) calOk = false;
+});
+check('F11 calibration bars match the share model within 2px', calOk);
+// F13 visual pass: header band + pills underline as well as fill.
+check('F13 header band has a 2px accent border', (await page.$eval('header', (e) => getComputedStyle(e).borderBottomWidth)) === '2px');
+check('F13 filled pills underline as well as fill (not colour alone)', (await page.$eval('#chips .chip.on', (e) => getComputedStyle(e).textDecorationLine)).includes('underline'));
 check('no page errors during consistency run', errors.length === 0, errors.join(' | '));
 await b.close();
 console.log(fails.length ? '\n' + fails.length + ' FAILURES' : '\nALL CONSISTENCY CHECKS PASSED');

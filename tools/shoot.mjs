@@ -76,7 +76,13 @@ const filteredClip = await page.evaluate(() => {
   const rows = [...document.querySelectorAll('#rows tr')];
   const whole = rows.filter((r) => { const b = r.getBoundingClientRect().bottom; return b > 0 && b <= 1440; });
   if (!whole.length) return null;
-  return { count: whole.length, bottom: Math.ceil(whole[whole.length - 1].getBoundingClientRect().bottom) };
+  const bottom = Math.ceil(whole[whole.length - 1].getBoundingClientRect().bottom);
+  // Short side must be >= 800 (RULES baris 34). With only 10 filtered rows
+  // (MARGINAL + Risk Curators) the board ends near y=635, so extend the clip
+  // to the bottom of the next whole section below the board (#summary, moved
+  // below the board in the V8 close) instead of cutting a card mid-way.
+  const sumB = Math.ceil(document.querySelector('#summary').getBoundingClientRect().bottom);
+  return { count: whole.length, bottom: Math.max(bottom, Math.min(sumB, 1440)) };
 });
 if (!filteredClip || filteredClip.count < 10) throw new Error('3-filtered: only ' + (filteredClip ? filteredClip.count : 0) + ' whole rows fit, need at least 10');
 await page.screenshot({ path: join(shots, '3-filtered.png'), clip: { x: 0, y: 0, width: 1440, height: filteredClip.bottom + 1 } });
