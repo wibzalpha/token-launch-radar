@@ -422,8 +422,8 @@ if (haveOut) {
     const ledSumF = ledF.length;
     gate('partf-ledger', ledF.length === 758 && ledSumF === 758, ledF.length + ' rows, buckets sum to ' + ledSumF);
     const rrF = radarF.rankRange || [];
-    let rrOkF = rrF.length === 178;
-    if (rrOkF) for (let i = 0; i < 178; i++) if (!(rrF[i][0] <= i + 1 && i + 1 <= rrF[i][1])) rrOkF = false;
+    let rrOkF = rrF.length === 213;
+    if (rrOkF) for (let i = 0; i < 213; i++) if (!(rrF[i][0] <= i + 1 && i + 1 <= rrF[i][1])) rrOkF = false;
     gate('partf-rankrange', rrOkF, rrF.length + ' rows, each contains its rank (200 seeded bootstrap refits)');
     const exF = radarF.excl || {};
     gate('partf-excl', exF.total === 172 && Array.isArray(exF.rows) && exF.rows.length === 12, (exF.total || 0) + ' tokened fail the screen, ' + ((exF.rows || []).length) + ' shown');

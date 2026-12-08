@@ -16,7 +16,7 @@ await import(new URL('../dashboard/model.js', import.meta.url));
 const M = globalThis.RadarModel;
 
 const watch = new Set(snap.watchlist);
-const board = M.buildBoard(snap, { stepsFn: farmSteps, tables: TABLES }).rows; // 178 ranked rows
+const board = M.buildBoard(snap, { stepsFn: farmSteps, tables: TABLES }).rows; // 213 ranked rows
 const bySlug = {};
 for (const p of snap.protocols) bySlug[p.slug] = p;
 

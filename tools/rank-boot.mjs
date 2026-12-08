@@ -2,7 +2,7 @@
 //
 // 200 refits (mulberry32 seeds 3000..3199): resample the 92 fit tokens,
 // refit the size curve; resample the 442 share rows, refit S3; rank all
-// 178 candidates by implied value each refit. Returns [q05, q95] of rank
+// 213 candidates by implied value each refit. Returns [q05, q95] of rank
 // per candidate (rounded to whole ranks). Runs at build time in main.ts;
 // the page reads the stored ranges. Same resampling scheme as the audit
 // (tools/v2b-share.mjs) and share-boot.mjs.

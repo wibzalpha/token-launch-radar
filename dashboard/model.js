@@ -1,4 +1,3 @@
-// model.js: valuation + share (page and main.ts). Implied = value-if x share.
 (function () {
   'use strict';
   var DEFAULTS = {
@@ -52,11 +51,6 @@
     if (VERSION_RE.test(p.name)) return 'version';
     return null;
   }
-  // V8 Part B (tools/prereg-v8.md): comparables pass the SAME product
-  // screen as board candidates. A token whose representative (largest-TVL)
-  // row fails the screen is not a comparable and leaves the table. T is
-  // the tables object; callers without it get the unscreened table
-  // (diagnostics only — the live board always passes T).
   function tokTable(protocols, asOf, T) {
     var byToken = {};
     var keys = [];
@@ -120,11 +114,10 @@
     }
     return { n: w.n, cov50: c50 / w.n, cov80: c80 / w.n, med: median(w.res.map(function (r) { return Math.exp(Math.abs(r)); })) };
   }
-  // Live value ladder, M1-M2 only (as in tools/v8-partb.mjs). M0/M3-M6
-  // stay recorded: their OLS + pooling code does not fit the dossier.
+  // Live value ladder, M1-M2 only. M0/M3-M6 stay recorded.
   // M1: flat global median ratio, winsorized [0.001, 5].
   function predM1(train, t) { return t.tvl * median(train.map(function (u) { return Math.max(0.001, Math.min(5, u.mcap / u.tvl)); })); }
-  // Walk-forward test residuals for a predictor (fit once on earlier half).
+  // Walk-forward residuals (fit once on earlier half).
   function wfRes(tokens, predFn) {
     var dated = tokens.filter(function (t) { return t.ageDays !== null; })
       .sort(function (a, b) { return b.ageDays - a.ageDays || (a.slug < b.slug ? -1 : 1); });
@@ -134,8 +127,7 @@
     return { res: out, n: test.length, train: train.length };
   }
   function wfMed(tokens, predFn) { var w = wfRes(tokens, predFn); return median(w.res.map(function (r) { return Math.exp(Math.abs(r)); })); }
-  // Share model: logistic P(records a token) on the protocols the product
-  // screen leaves in (IRLS, ridge 1.0, 25 fixed iterations).
+  // Share: logistic P(records a token), IRLS ridge 1.0, 25 iterations.
   function sigmoid(z) { return z >= 0 ? 1 / (1 + Math.exp(-z)) : Math.exp(z) / (1 + Math.exp(z)); }
   function solve(A, b) {
     var n = b.length, M = A.map(function (row, i) { return row.concat([b[i]]); });
@@ -179,10 +171,11 @@
   function heldOut(p, floor, watchlist, T) {
     return noToken(p) && prodExcl(p, T) === null && p.tvl_usd >= floor && !watchlist[p.slug];
   }
-  // Farm plan v3: 8 steps. " S" = snapshot figure; cost = fee-tier midpoint x tx.
-  // Families (tables in data.js): lend, trade, vault, mint, chain, pay.
-  // Each playbook: [label, weekly minutes, [[tx, wait weeks, sentence] x3],
-  // risks sentence, watch list]. Sentences carry a {first} placeholder.
+  function baseKey(p) {
+    var n = p.name.replace(VERSION_RE, '').replace(WORD_RE, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    return n + '|' + p.slug.toLowerCase().replace(/-(v\d+(\.\d+)?|\d+\.\d+)$/, '').replace(/-(wrapped|staked|staking)(?=-|$)/g, '');
+  }
+  // Farm plan v3: 8 steps; " S" = snapshot figure; cost = fee-tier midpoint x tx.
   function familyOf(category, T) { return T.families[category] || 'mint'; }
   function startChain(chains, T) {
     var sorted = (chains || []).slice().sort();
@@ -204,7 +197,6 @@
     var r = t === 'A' ? [0.01, 0.10] : t === 'B' ? [0.10, 1.00] : [1.00, 10.00];
     return { tier: t, lo: r[0], hi: r[1], mid: (r[0] + r[1]) / 2, known: i >= 0 };
   }
-  // Plan TVL: 2 decimals so close TVLs differ.
   function fmtPlanUsd(n) {
     if (n >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
     if (n >= 1e6) return '$' + (n / 1e6).toFixed(1) + 'M';
@@ -222,7 +214,7 @@
       fmtT(T.plan.whyAge, [row.listed, row.ageDays, row.listed === '2025-05-20' ? T.plan.whyCohort : '']);
     return chg + '; ' + age + '.';
   }
-  // p5: 5th percentile of the board rows' 7-day changes (buildBoard).
+  // p5: 5th percentile of the board's 7-day changes.
   function farmSteps(row, asOf, p5, T) {
     var fam = T.playbooks[familyOf(row.category, T)];
     var sc = startChain((row.chains || []).slice().sort(), T);
@@ -287,19 +279,24 @@
     var watchlist = {};
     for (var wi = 0; wi < snapshot.watchlist.length; wi++) watchlist[snapshot.watchlist[wi]] = 1;
     var tokens = tokTable(protocols, asOf, T);
-    var candidates = [], held = [], excluded = { category: 0, word: 0, exchange: 0, version: 0 };
+    var candidates = [], excluded = { category: 0, word: 0, exchange: 0, version: 0 };
+    var dup = [];
     var tokSet = 0;
     for (var i = 0; i < protocols.length; i++) {
       var p = protocols[i];
       if (!noToken(p)) { tokSet++; continue; }
-      var why = prodExcl(p, T);
-      if (why) { excluded[why]++; continue; }
-      if (heldOut(p, floor, watchlist, T)) held.push(p); else candidates.push(p);
+      if (prodExcl(p, T) === 'category') { excluded.category++; continue; }
+      candidates.push(p);
     }
-    held.sort(function (a, b) {
-      if (b.tvl_usd !== a.tvl_usd) return b.tvl_usd - a.tvl_usd;
-      return a.slug < b.slug ? -1 : (a.slug > b.slug ? 1 : 0);
-    });
+    var best = {};
+    for (var d = 0; d < candidates.length; d++) {
+      var cp = candidates[d], bk = baseKey(cp), cur = best[bk];
+      if (!cur || cp.tvl_usd > cur.tvl_usd || (cp.tvl_usd === cur.tvl_usd && cp.slug < cur.slug)) {
+        if (cur) dup.push([cur, cp]);
+        best[bk] = cp;
+      } else dup.push([cp, cur]);
+    }
+    candidates = candidates.filter(function (q) { return best[baseKey(q)] === q; });
     var knownAges = [];
     for (var j = 0; j < candidates.length; j++) {
       var d = parseDay(candidates[j].listed_at);
@@ -373,7 +370,7 @@
       radarRows.push([row.slug, row.name, row.category, row.tvl, row.chg, row.ageDays, row.implied, row.low, row.high, row.data, row.flags.join(','), row.ratio, row.reasons.join(','), row.steps, plan.effort, row.chains.length, row.chains.slice().sort(), row.share, row.valueIf, row.vLow, row.vHigh, r4(boot[r][0]), r4(boot[r][1]), plan.plan, plan.meta]);
     }
     var heldRows = [];
-    for (var h = 0; h < held.length; h++) heldRows.push([held[h].slug, held[h].name, held[h].category, held[h].tvl_usd]);
+    var dupRows = dup.map(function (pair) { return [pair[0].slug, pair[0].name, pair[0].category, pair[0].tvl_usd, pair[1].name]; });
     var tokened = [];
     for (var t = 0; t < protocols.length; t++) {
       var tp = protocols[t];
@@ -401,9 +398,10 @@
           watchlistOnBoard: wl,
           outsideWatchlist: rows.length - wl,
           tokSet: tokSet,
-          excluded: excluded, heldOut: heldRows.length
+          excluded: excluded, heldOut: heldRows.length, dupExcluded: dup.length
         },
         heldOut: heldRows,
+        dupExcluded: dupRows,
         heldOutReason: T.heldOutReason,
         tokened: tokened,
         p5Change: p5Change,
@@ -412,5 +410,5 @@
       stats: { board: rows.length, topImplied: scored.length ? scored[0].implied : 0, fallbackAge: Math.round(fbAge) }
     };
   }
-  globalThis.RadarModel = { PARAMS: DEFAULTS, buildBoard, fmtUsd, fmtPlanUsd, prodExcl, noToken, heldOut, tokTable, fitSizeCurve, predictSize, looStats, wfCov, wfMed, predM1, quantile, median, fitShare, shareOf, farmSteps, familyOf, startChain, feeTierOf, capitalTier, netEconomics };
+  globalThis.RadarModel = { PARAMS: DEFAULTS, buildBoard, fmtUsd, fmtPlanUsd, prodExcl, noToken, heldOut, baseKey, tokTable, fitSizeCurve, predictSize, looStats, wfCov, wfMed, predM1, quantile, median, fitShare, shareOf, farmSteps, familyOf, startChain, feeTierOf, capitalTier, netEconomics };
 })();

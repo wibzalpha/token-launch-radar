@@ -2,7 +2,7 @@
 // moves? Re-defined for the v2 model (the old age-fallback / growth-clamp
 // parameters no longer exist). The ranking is TVL through the fitted curve, so
 // each variant refits the curve (or perturbs its slope) and re-ranks the same
-// 178 candidates by the new implied value. Usage: node tools/sensitivity.mjs
+// 213 candidates by the new implied value. Usage: node tools/sensitivity.mjs
 import { readFileSync } from 'node:fs';
 import { TABLES } from './playbook-data.mjs';
 
@@ -20,6 +20,11 @@ const shTok = base.radar.shareTokens.map((st) => ({ tvl: st[0], ageDays: st[1], 
 const liveShare = M.fitShare(shTok, 3);
 const bySlug = {};
 for (const st of shTok) bySlug[st.slug] = st;
+// V9: version/word rows rank but are not in the 442-row share population;
+// their share inputs come from the board row (cohort rows: age null).
+for (const r of base.radar.rows) {
+  if (!bySlug[r[0]]) bySlug[r[0]] = { tvl: r[3], ageDays: (r[12] || '').indexOf('age-low-confidence') < 0 ? r[5] : null, chg: r[4], nchains: r[15], category: r[2] };
+}
 const candidates = base.radar.rows.map((r) => ({ slug: r[0], tvl: r[3] }));
 function top10(f, sFit) {
   return candidates

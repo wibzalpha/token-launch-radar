@@ -77,7 +77,7 @@ const boardBytes = statSync(boardPath).size;
 const board = JSON.parse(readFileSync(boardPath, 'utf8'));
 const rows = board.rows;
 check('board.json <= 8 MiB', boardBytes <= 8 * 1024 * 1024, boardBytes + ' bytes');
-check('row count exactly 178 (D3 revised: 20 held out)', rows.length === 178, String(rows.length));
+check('row count exactly 213 (V9: 0 held out, 1 family duplicate)', rows.length === 213, String(rows.length));
 let badSlug = 0, badRank = false, badMono = false, badSteps = 0, badValue = 0;
 const seen = new Set();
 let prev = Infinity, allEqual = rows.length > 1;
@@ -151,9 +151,15 @@ const heldExpected = snapshot.protocols
   .map((p) => p.slug).sort();
 const heldActual = (radar.heldOut || []).map((h) => h[0]).sort();
 const heldOnBoard = heldActual.filter((s) => seen.has(s)).length;
-check('held-out list is exactly the 20 rule rows', JSON.stringify(heldExpected) === JSON.stringify(heldActual) && heldActual.length === 20, heldActual.length + ' rows, expected ' + heldExpected.length);
+check('held-out list is empty (V9: D3 rule superseded, 0 held out)', heldActual.length === 0, heldActual.length + ' rows');
+check('the 20 former held-out rows are all on the board now', heldExpected.every((s) => seen.has(s)) && heldExpected.length === 20, heldExpected.filter((s) => !seen.has(s)).length + ' missing of ' + heldExpected.length);
 check('no held-out slug appears on the board', heldOnBoard === 0, heldOnBoard + ' on board');
-check('no board row is above the floor, records no token and off the watchlist', rows.every((r) => { const p = snapshot.protocols.find((x) => x.slug === r.slug); return !(p.tvl_usd >= snapshot.floor_usd && !watch.has(r.slug)); }), '');
+// V9 family dedupe (tools/prereg-v9.md): exactly one exclusion, aera-v2,
+// kept aera-v3 (higher TVL) on the board; every board row records no token
+// and is not category-excluded.
+const dupRows = radar.dupExcluded || [];
+check('exactly one family duplicate excluded: aera-v2, kept aera-v3 on the board', dupRows.length === 1 && dupRows[0][0] === 'aera-v2' && dupRows[0][4] === 'Aera V3' && seen.has('aera-v3') && !seen.has('aera-v2'), JSON.stringify(dupRows));
+check('every board row records no token and is not category-excluded', rows.every((r) => { const p = snapshot.protocols.find((x) => x.slug === r.slug); return p.gecko_id === null && p.symbol === null && !EXC_CAT.has(p.category); }), '');
 // 4b. Labelling convention (A2, V2-C): a snapshot figure inside a plan step
 // carries an " S" tag (TVL as $x.xB/M, the 7-day % change, the age in days);
 // cost/time/capital figures are assumptions shown under the plan table's
@@ -261,6 +267,7 @@ const ledBuckets = {};
 for (const L of led) ledBuckets[L[2]] = (ledBuckets[L[2]] || 0) + 1;
 const ledSum = Object.values(ledBuckets).reduce((a, b) => a + b, 0);
 check('F4 ledger: 758 rows, buckets sum to 758', led.length === 758 && ledSum === 758, led.length + ' rows, sum ' + ledSum + ': ' + Object.entries(ledBuckets).map(([k, v]) => v + ' ' + k).join(', '));
+check('F4 ledger buckets: 128 valid cap / 288 no cap / 128 category / 40 watchlist / 173 below floor / 0 held out / 1 duplicate', ledBuckets['token trades · valid cap'] === 128 && ledBuckets['token trades · no usable cap'] === 288 && ledBuckets['removed by screen · category'] === 128 && ledBuckets['ranked · watchlist'] === 40 && ledBuckets['ranked · below floor'] === 173 && ledBuckets['family duplicate excluded'] === 1 && (ledBuckets['held out'] || 0) === 0, Object.entries(ledBuckets).map(([k, v]) => v + ' ' + k).join(', '));
 // F5: default-change disclosure on the page + in the judge note.
 const judgeMd = readFileSync(join(out1, 'dashboard', '00-for-the-judge.md'), 'utf8');
 check('F5 default change disclosed on the page and in the judge note', dataJs.includes('$500 → $2,000') && judgeMd.includes('V8 changed the default ticket $500 → $2,000'), '');
@@ -270,13 +277,15 @@ check('F7 plan columns: When / What / Assumed cost / Assumed time / Transactions
 check('F9 why-not-FARM names the hurdle and the flip', appSrc.includes('fails ') && appSrc.includes('flips to FARM at'), '');
 // F8: rank ranges from 200 seeded bootstrap refits, each containing its rank.
 const rr = radar.rankRange || [];
-let rrOk = rr.length === 178;
-if (rrOk) for (let i = 0; i < 178; i++) if (!(rr[i][0] <= i + 1 && i + 1 <= rr[i][1] && rr[i][0] <= rr[i][1])) rrOk = false;
-check('F8 rank ranges: 178 rows, each contains its rank', rrOk, rr.length + ' rows');
+let rrOk = rr.length === 213;
+if (rrOk) for (let i = 0; i < 213; i++) if (!(rr[i][0] <= i + 1 && i + 1 <= rr[i][1] && rr[i][0] <= rr[i][1])) rrOk = false;
+check('F8 rank ranges: 213 rows, each contains its rank', rrOk, rr.length + ' rows');
 check('F10 basket planner present (inputs + greedy button)', dataJs.includes('Basket planner') && appSrc.includes('bk-go') && appSrc.includes('planBasket'), '');
 check('F11 calibration chart present (live render)', dataJs.includes('calib') && appSrc.includes('renderCalib'), '');
 check('F12 placebo row + AUC columns in the ladders', radar.recordedLadder && radar.recordedLadder.rec.MP && Math.abs(radar.recordedLadder.rec.MP[0] - 3.5648) < 0.001 && radar.recordedLadder.suf.length === 8 && sl.rows.every((r) => typeof r.aucCv === 'number' && r.aucCv > 0 && r.aucCv < 1), '');
 check('F13 header band + card style in the stylesheet', dataJs.includes('header{background:') && dataJs.includes('border-bottom:2px solid'), '');
+check('V9 Axis 3: half-share stress + net-zero trio in the detail view', dataJs.includes('Half-share stress (share × 0.5)') && dataJs.includes('Net-zero: ticket') && appSrc.includes('Math.round(a[18] / 2)'), '');
+check('V9 Axis 4: pins (max 4, side-by-side compare) + trades/ledger sorts', appSrc.includes('data-pin') && appSrc.includes('Pinned rows') && appSrc.includes('renderPins') && appSrc.includes('data-k') && dataJs.includes('data-k='), '');
 const dashFiles = readdirSync(join(out1, 'dashboard')).sort();
 let hasHttp = false;
 for (const f of dashFiles) {

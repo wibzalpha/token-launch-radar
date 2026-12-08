@@ -65,7 +65,7 @@ check('no page/console errors on load', errors.length === 0, errors.join(' | '))
 // Funnel vs data.
 const funnel = await page.$eval('#funnel-list', (e) => e.textContent);
 const c = R.counts;
-check('funnel numbers match data', ['758', '416', '342', '144', '20', '178'].every((n) => funnel.includes(n)), funnel.replace(/\s+/g, ' ').slice(0, 160));
+check('funnel numbers match data', ['758', '416', '342', '128', '0', '213'].every((n) => funnel.includes(n)), funnel.replace(/\s+/g, ' ').slice(0, 160));
 check('watchlist coverage 40/40 shown', (await page.textContent('#coverage')).includes('40/40'));
 check('Top-10 strip removed (cut 1)', (await page.$$('.topcard')).length === 0);
 check('board has a Value if launches column', (await page.$$eval('thead button', (bs) => bs.map((b) => b.textContent))).includes('Value if launches'));
@@ -75,7 +75,7 @@ check('first board row shows value-if $48M and implied $35M', (await page.$eval(
 check('star legend by the tabs names the watchlist count', (await page.textContent('#star-legend')).includes('★ = on the sealed watchlist (' + R.counts.watchlist + ')'));
 check('export buttons are visible in the controls row', await page.$eval('#exp-csv', (e) => e.offsetParent !== null) && await page.$eval('#exp-json', (e) => e.offsetParent !== null));
 // --- V4 G1/G2: accounting bar and size-curve chart render live.
-check('accounting bar has 9 buckets summing to 758', (await page.$$('#acct svg rect')).length === 9 && (await page.$eval('#acct', (e) => e.textContent)).includes('758 of 758'));
+check('accounting bar has 10 buckets summing to 758', (await page.$$('#acct svg rect')).length === 10 && (await page.$eval('#acct', (e) => e.textContent)).includes('758 of 758'));
 check('size-curve chart has 92 dots, curve, band and caption', (await page.$$('#chart svg circle:not([fill="none"])')).length === 92 && (await page.$$('#chart svg polyline')).length === 1 && (await page.$$('#chart svg polygon')).length === 1 && (await page.$eval('#chart', (e) => e.textContent)).includes('Both axes are log scales'));
 // --- V4 G4: pills with symbols, tabular numerals.
 const verdClass = await page.$eval('#rows tr td:nth-child(10) .chip', (e) => e.className);
@@ -96,8 +96,8 @@ await page.click('thead button[data-sort="rank"]'); // back to rank order
 async function rowCount() { return page.$$eval('#rows tr', (rs) => rs.length); }
 await page.selectOption('#cat', 'RWA');
 await page.selectOption('#data', 'complete');
-check('filter RWA + data complete = 12 rows', (await rowCount()) === 12, (await rowCount()) + ' rows');
-check('result count text says 12 of 178', (await page.textContent('#result-count')).includes('12 of 178'));
+check('filter RWA + data complete = 13 rows', (await rowCount()) === 13, (await rowCount()) + ' rows');
+check('result count text says 13 of 213', (await page.textContent('#result-count')).includes('13 of 213'));
 await page.selectOption('#cat', '');
 await page.selectOption('#data', '');
 await page.fill('#q', 'steakhouse');
@@ -105,7 +105,7 @@ await page.waitForTimeout(400);
 check('search steakhouse = 1 row', (await rowCount()) === 1, (await rowCount()) + ' rows');
 await page.click('#reset');
 await page.waitForTimeout(200);
-check('reset restores 178 rows', (await rowCount()) === 178);
+check('reset restores 213 rows', (await rowCount()) === 213);
 const solanaCount = R.rows.filter((a) => a[16].includes('Solana')).length;
 await page.selectOption('#chain', 'Solana');
 check('chain Solana matches data', (await rowCount()) === solanaCount, (await rowCount()) + ' vs ' + solanaCount);
@@ -116,13 +116,13 @@ await page.goto(URL + '#filter=RWA~~complete');
 await page.waitForSelector('#rows tr');
 check('direct-load filtered URL restores category', (await page.$eval('#cat', (e) => e.value)) === 'RWA');
 check('direct-load filtered URL restores data check', (await page.$eval('#data', (e) => e.value)) === 'complete');
-check('direct-load filtered URL shows 12 rows', (await rowCount()) === 12);
+check('direct-load filtered URL shows 13 rows', (await rowCount()) === 13);
 
 // Direct-load a detail URL.
 await page.goto(URL + '#detail=usdd');
 await page.waitForFunction(() => !document.querySelector('#detail').hidden);
 const detailText = await page.$eval('#detail', (e) => e.textContent);
-check('detail USDD shows rank 4', detailText.includes('#4 USDD'));
+check('detail USDD shows rank 5', detailText.includes('#5 USDD'));
 check('detail USDD shows implied $38M', detailText.includes('$38M'));
 check('detail USDD shows value-if $33M and share', detailText.includes('$33M') && detailText.includes('Share of comparables'));
 check('detail USDD shows disclosure', detailText.includes('USDD token already trades') && detailText.includes('hypothetical for the row as recorded'));
@@ -140,12 +140,12 @@ await alignCheck('farm plan table', '.plan-table');
 const costs = await page.$$eval('#detail table.plan-table tbody tr td:nth-child(3)', (tds) => tds.map((t) => t.textContent.trim()));
 check('zero-cost steps show $0, not an em dash (F6)', costs.some((c) => c === '$0') && !costs.includes('—'), costs.join(','));
 // Prev/next from the filtered list (RWA + complete): usdd is not in that list, so prev/next
-// fall back to the full board: previous is Gauntlet (#3), next is Upshift (#5).
+// fall back to the full board: previous is Gauntlet (#4), next is Polymarket International (#6).
 const nav = await page.$eval('#detail .nav', (e) => e.textContent);
-check('detail nav has previous (Gauntlet) and next (Upshift)', nav.includes('Gauntlet') && nav.includes('Upshift'), nav.replace(/\s+/g, ' ').slice(0, 90));
-await page.click('#detail .nav a[href="#detail=upshift"]');
-await page.waitForFunction(() => document.querySelector('#detail h2').textContent.includes('Upshift'));
-check('next link opens Upshift detail', true);
+check('detail nav has previous (Gauntlet) and next (Polymarket International)', nav.includes('Gauntlet') && nav.includes('Polymarket International'), nav.replace(/\s+/g, ' ').slice(0, 90));
+await page.click('#detail .nav a[href="#detail=polymarket-international"]');
+await page.waitForFunction(() => document.querySelector('#detail h2').textContent.includes('Polymarket International'));
+check('next link opens Polymarket International detail', true);
 // Back to board keeps the filters: go back to the filtered URL, then open a detail.
 await page.goto(URL + '#filter=RWA~~complete');
 await page.waitForSelector('#rows tr');
@@ -153,17 +153,17 @@ await page.click('#rows tr:first-child a');
 await page.waitForFunction(() => !document.querySelector('#detail').hidden);
 await page.click('#detail .nav a[href="#filter=RWA~~complete"]');
 await page.waitForTimeout(200);
-check('back to board keeps the RWA+complete filter', (await rowCount()) === 12 && (await page.$eval('#cat', (e) => e.value)) === 'RWA');
+check('back to board keeps the RWA+complete filter', (await rowCount()) === 13 && (await page.$eval('#cat', (e) => e.value)) === 'RWA');
 
 // Token trades tab (V2-C Part C, STEP 3): 416 rows, search filters, counts
-// match the funnel; switching tabs returns to the 178-row board.
+// match the funnel; switching tabs returns to the 213-row board.
 await page.click('#tab-trades');
 await page.waitForSelector('#trades-rows tr');
 const tabTradesOn = await page.$$eval('[role="tablist"] .chip', (cs) => cs.map((c) => c.classList.contains('on')));
 check('trades tab filled, board tab outlined (F3)', !tabTradesOn[0] && tabTradesOn[1], JSON.stringify(tabTradesOn));
 async function tradesCount() { return page.$$eval('#trades-rows tr', (rs) => rs.length); }
 check('token trades tab shows 416 rows', (await tradesCount()) === 416, (await tradesCount()) + ' rows');
-check('token trades counts match the funnel', (await page.textContent('#trades-count')).includes('416 of 416') && (await page.textContent('#trades-count')).includes('128 valid cap') && (await page.textContent('#trades-count')).includes('288 no usable cap') && (await page.textContent('#trades-count')).includes('758 screened') && (await page.textContent('#trades-count')).includes('178 ranked') && (await page.textContent('#trades-count')).includes('20 held out'));
+check('token trades counts match the funnel', (await page.textContent('#trades-count')).includes('416 of 416') && (await page.textContent('#trades-count')).includes('128 valid cap') && (await page.textContent('#trades-count')).includes('288 no usable cap') && (await page.textContent('#trades-count')).includes('758 screened') && (await page.textContent('#trades-count')).includes('213 ranked') && (await page.textContent('#trades-count')).includes('0 held out'));
 await page.fill('#tq', 'aave');
 await page.waitForTimeout(200);
 check('token trades search aave = 5 rows', (await tradesCount()) === 5, (await tradesCount()) + ' rows');
@@ -181,7 +181,7 @@ const tabBoardOn = await page.$$eval('[role="tablist"] .chip', (cs) => cs.map((c
 check('board tab filled again, trades tab outlined (F3)', tabBoardOn[0] && !tabBoardOn[1], JSON.stringify(tabBoardOn));
 await page.click('#reset');
 await page.waitForTimeout(200);
-check('back to board tab restores 178 rows', (await rowCount()) === 178);
+check('back to board tab restores 213 rows', (await rowCount()) === 213);
 
 // Verdict chip state (F3): clicking a chip fills only that chip (tier chips are separate).
 await page.click('#chips .chip[data-v="MARGINAL"]');
@@ -198,14 +198,14 @@ await page.waitForTimeout(200);
 check('Watchlist tier chip shows 40 rows', (await rowCount()) === 40, (await rowCount()) + ' rows');
 await page.click('#chips .chip[data-t="early"]');
 await page.waitForTimeout(200);
-check('Early tier chip shows 138 rows', (await rowCount()) === 138, (await rowCount()) + ' rows');
+check('Early tier chip shows 173 rows', (await rowCount()) === 173, (await rowCount()) + ' rows');
 await page.click('#chips .chip[data-t="offlist"]');
 await page.waitForTimeout(200);
-check('Off-list tier chip shows the held-out message', (await page.textContent('#result-count')).includes('20 held out') && (await rowCount()) === 0);
+check('Off-list tier chip shows the held-out message', (await page.textContent('#result-count')).includes('0 held out') && (await rowCount()) === 0);
 await page.click('#reset');
 await page.waitForTimeout(200);
 const tierOnAll = await page.$$eval('#chips .chip[data-t]', (cs) => cs.map((c) => c.classList.contains('on')));
-check('reset clears the tier (All tier filled, 178 rows)', tierOnAll.filter(Boolean).length === 1 && tierOnAll[0] && (await rowCount()) === 178, JSON.stringify(tierOnAll));
+check('reset clears the tier (All tier filled, 213 rows)', tierOnAll.filter(Boolean).length === 1 && tierOnAll[0] && (await rowCount()) === 213, JSON.stringify(tierOnAll));
 await page.goto(URL + '#filter=~~~~~~watchlist');
 await page.waitForSelector('#rows tr');
 check('direct-load tier hash restores Watchlist (40 rows, chip filled)', (await rowCount()) === 40 && (await page.$eval('#chips .chip[data-t="watchlist"]', (e) => e.classList.contains('on'))));
@@ -218,7 +218,7 @@ await page.goto(URL + '#filter=~~~~~MARGINAL~~nethour~-1');
 await page.waitForSelector('#rows tr');
 const nphVals = await page.$$eval('#rows tr td:nth-child(11)', (tds) => tds.map((t) => parseFloat(t.textContent.replace(/[^0-9.\-]/g, ''))));
 const nphSorted = nphVals.every((v, i) => i === 0 || v <= nphVals[i - 1] + 1e-9);
-check('direct-load sort hash restores MARGINAL + net/hour desc (70 rows)', (await rowCount()) === 70 && nphSorted && (await page.$eval('#rows tr:first-child td', (e) => e.textContent.trim())) === '75', (await rowCount()) + ' rows, first rank ' + (await page.$eval('#rows tr:first-child td', (e) => e.textContent.trim())) + ', sorted ' + nphSorted);
+check('direct-load sort hash restores MARGINAL + net/hour desc (90 rows)', (await rowCount()) === 90 && nphSorted && (await page.$eval('#rows tr:first-child td span', (e) => e.textContent.trim())) === '87', (await rowCount()) + ' rows, first rank ' + (await page.$eval('#rows tr:first-child td span', (e) => e.textContent.trim())) + ', sorted ' + nphSorted);
 check('direct-load sort hash fills the Net/hour preset', await page.$eval('#chips .chip[data-s="nethour"]', (e) => e.classList.contains('on')));
 check('direct-load sort hash sets aria-sort descending on Net/hour', (await page.$eval('thead button[data-sort="nethour"]', (b) => b.parentElement.getAttribute('aria-sort'))) === 'descending');
 await page.click('#chips .chip[data-s="share"]');
@@ -234,14 +234,14 @@ await page.waitForSelector('#rows tr');
 await page.selectOption('#sc-ticket', '2000');
 await page.selectOption('#sc-drop', '0.2');
 await page.waitForTimeout(200);
-check('scenario controls recompute chips to FARM 142 at ticket $2000 / drop 20%', (await page.textContent('#chips')).includes('FARM 142'), (await page.textContent('#chips')).replace(/\s+/g, ' ').trim());
-check('scenario line follows the scenario (FARM 142, $2000)', (await page.textContent('#scenario-line')).includes('FARM 142') && (await page.textContent('#scenario-line')).includes('$2000'), (await page.textContent('#scenario-line')).slice(0, 160));
+check('scenario controls recompute chips to FARM 159 at ticket $2000 / drop 20%', (await page.textContent('#chips')).includes('FARM 159'), (await page.textContent('#chips')).replace(/\s+/g, ' ').trim());
+check('scenario line follows the scenario (FARM 159, $2000)', (await page.textContent('#scenario-line')).includes('FARM 159') && (await page.textContent('#scenario-line')).includes('$2000'), (await page.textContent('#scenario-line')).slice(0, 160));
 check('scenario recompute is fast (<1s)', (await page.evaluate(() => window.__scenarioMs)) < 1000, (await page.evaluate(() => window.__scenarioMs)) + ' ms');
 check('scenario state written to the hash', (await page.evaluate(() => location.hash)).includes('sc=2000~0.2~0.04~8'));
 await page.goto(URL + '#sc=2000~0.2~0.04~8');
 await page.waitForSelector('#rows tr');
 check('direct-load scenario hash restores ticket/drop/T-bill/weeks', (await page.$eval('#sc-ticket', (e) => e.value)) === '2000' && (await page.$eval('#sc-drop', (e) => e.value)) === '0.2' && (await page.$eval('#sc-tbill', (e) => e.value)) === '0.04' && (await page.$eval('#sc-weeks', (e) => e.value)) === '8');
-check('direct-load scenario hash restores FARM 142 chips', (await page.textContent('#chips')).includes('FARM 142'));
+check('direct-load scenario hash restores FARM 159 chips', (await page.textContent('#chips')).includes('FARM 159'));
 // --- V5 P1: verdict pills render distinct glyphs (not colour alone).
 const glyphs = await page.evaluate(() => {
   const out = {};
@@ -254,12 +254,12 @@ const glyphs = await page.evaluate(() => {
 check('verdict pills show distinct glyphs (● FARM, ◆ MARGINAL, ○ SKIP)', glyphs.FARM && glyphs.FARM.includes('●') && glyphs.MARGINAL && glyphs.MARGINAL.includes('◆') && glyphs.SKIP && glyphs.SKIP.includes('○'), JSON.stringify(glyphs));
 await page.goto(URL + '#filter=~~~~~MARGINAL&sc=2000~0.2~0.04~8');
 await page.waitForSelector('#rows tr');
-check('direct-load scenario + verdict filter shows 28 MARGINAL rows', (await rowCount()) === 28, (await rowCount()) + ' rows');
+check('direct-load scenario + verdict filter shows 43 MARGINAL rows', (await rowCount()) === 43, (await rowCount()) + ' rows');
 await page.goto(URL);
 await page.waitForSelector('#rows tr');
 
 // --- V8 Part F: new blocks render, sliders restore from the hash, keyboard works.
-check('F1 summary strip shows six cards with values', (await page.$$('#summary .sumgrid > div')).length === 6 && (await page.textContent('#sum-farm')).includes('89 of 178'));
+check('F1 summary strip shows six cards with values', (await page.$$('#summary .sumgrid > div')).length === 6 && (await page.textContent('#sum-farm')).includes('94 of 213'));
 check('F2 sentence is visible under the summary heading', (await page.textContent('#f2')).length > 80);
 check('F3 exclusions panel shows 12 rows', (await page.$$('#excl-rows tr')).length === 12);
 await page.click('#tab-ledger');
@@ -289,6 +289,26 @@ check('F12 value ladder shows the MP placebo row', (await page.$eval('#evidence-
 check('F12 share ladder shows AUC columns', (await page.$eval('#evidence-share', (e) => e.closest('table').querySelector('thead').textContent)).includes('CV AUC'));
 check('F13 header band has a bottom border', (await page.$eval('header', (e) => getComputedStyle(e).borderBottomWidth)) === '2px');
 
+// --- V9 Axis 4: pins + trades/ledger sorts.
+await page.goto(URL);
+await page.waitForSelector('#rows tr');
+await page.click('#rows tr:nth-child(1) .pin');
+await page.waitForFunction(() => document.querySelectorAll('#pins table tbody tr').length === 1);
+check('V9 pins: pinning a row shows the side-by-side comparison', (await page.textContent('#pins')).includes('Pinned rows') && (await page.$eval('#pins table tbody tr td', (td) => td.textContent.trim())) === R.rows[0][1]);
+await alignCheck('pins compare', '#pins table');
+await page.click('#tab-trades');
+await page.waitForSelector('#trades-rows tr');
+await page.click('#trades thead button[data-k="2"]');
+await page.waitForTimeout(150);
+const fmtV = (n) => n >= 1e9 ? '$' + (n / 1e9).toFixed(1).replace(/\.0$/, '') + 'B' : n >= 1e6 ? '$' + Math.round(n / 1e6) + 'M' : '$' + Math.round(n / 1e3) + 'K';
+check('V9 trades sort: TVL desc puts the largest TVL first', (await page.$eval('#trades-rows tr td:nth-child(3)', (td) => td.textContent.trim())) === fmtV(Math.max(...R.tokened.map((t) => t[2]))));
+await page.click('#tab-ledger');
+await page.waitForSelector('#ledger-rows tr');
+await page.click('#ledger thead button[data-k="2"]');
+await page.waitForTimeout(150);
+check('V9 ledger sort: Bucket asc puts the first bucket first', (await page.$eval('#ledger-rows tr td:nth-child(2)', (td) => td.textContent.trim())) === [...new Set(R.ledger.map((L) => L[2]))].sort()[0]);
+await page.click('#tab-board');
+
 // --- V5 Q1: export — the two buttons download the filtered board.
 const ctxExp = await b.newContext({ acceptDownloads: true });
 const pgExp = await ctxExp.newPage();
@@ -307,8 +327,8 @@ const expJson = JSON.parse(readFileSync(jsonPath, 'utf8'));
 check('export JSON downloads with metadata + columns + the filtered rows', expJson.meta && expJson.meta.snapshot === R.as_of && expJson.meta.model === 'M2+S3' && Array.isArray(expJson.columns) && expJson.columns.length === 13 && expJson.columns[12] === 'netZeroDrop' && expJson.rows.length === expRows, expJson.rows.length + ' rows');
 await ctxExp.close();
 
-// Largest (rank 1) and smallest (rank 178) detail pages.
-for (const slug of ['steakhouse-financial', R.rows[177][0]]) {
+// Largest (rank 1) and smallest (rank 213) detail pages.
+for (const slug of ['steakhouse-financial', R.rows[212][0]]) {
   await page.goto(URL + '#detail=' + slug);
   await page.waitForFunction(() => !document.querySelector('#detail').hidden);
   const t = await page.$eval('#detail', (e) => e.textContent);
@@ -389,7 +409,7 @@ async function contrastFor(pg) {
     function ratio(a, b2) { const x = lum(a), y = lum(b2); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
     const cs = (s, p) => { const e = document.querySelector(s); return e ? getComputedStyle(e)[p] : null; };
     const bodyBg = cs('body', 'backgroundColor');
-    return { body: ratio(cs('body', 'color'), bodyBg), table: ratio(cs('#rows tr td', 'color'), bodyBg), pill: ratio(cs('#rows tr .chip', 'color'), cs('#rows tr .chip', 'backgroundColor')), chip: ratio(cs('#chips .chip.on', 'color'), cs('#chips .chip.on', 'backgroundColor')), evidence: ratio(cs('#evidence-loo td', 'color'), bodyBg), matrix: ratio(cs('#vmatrix td', 'color'), bodyBg), chart: ratio(cs('#chart svg text', 'fill'), bodyBg) };
+    return { body: ratio(cs('body', 'color'), bodyBg), table: ratio(cs('#rows tr td', 'color'), bodyBg), pill: ratio(cs('#rows tr .chip', 'color'), cs('#rows tr .chip', 'backgroundColor')), chip: ratio(cs('#chips .chip.on', 'color'), cs('#chips .chip.on', 'backgroundColor')), evidence: ratio(cs('#evidence-loo td', 'color'), bodyBg), matrix: ratio(cs('#vmatrix td', 'color'), bodyBg), chart: ratio(cs('#chart svg text', 'fill'), bodyBg), theme: ratio(cs('#theme', 'color'), cs('#theme', 'backgroundColor')) };
   });
 }
 const ratiosLight = await contrastFor(page);

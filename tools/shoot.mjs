@@ -4,17 +4,15 @@
 // 1-board.png: from the top (header, funnel, live proof, evidence ladders,
 //   scenario controls + scenario line, verdict chips, board rows), clipped to
 //   the bottom of the last board row that fits whole in 1440px (at least 8).
-// 2-detail.png: detail of Veda, rank 2 — the highest-ranked row with data
-//   check "complete" in the top 15 and no disclosure (V2-B1 rule: a detail
-//   screenshot must not feature a row whose disclosure says its token already
-//   trades). Clipped 16px below the taller of the two detail columns, so the
+// 2-detail.png: detail of Veda, rank 3 (V9) — the screenshot row by convention;
+//   the V2-B1 rule row is now sentora-curator, rank 2. Clipped 16px below the
 //   whole plan, both drop-share rows and the sensitivity grid show (V5);
 //   the prev/next nav is deliberately cropped.
-// 3-filtered.png: verdict MARGINAL + category Risk Curators (25 rows) at the
+// 3-filtered.png: verdict MARGINAL + category Risk Curators (12 rows, V9) at the
 //   default scenario; scrolled so the scenario controls stay visible at the
 //   top, clipped to the bottom of the last filtered row that fits whole
-//   (at least 10), so no heading is sliced at the bottom edge. (FARM is 0
-//   rows at the defaults, so a FARM story cannot be shot.)
+//   (at least 10), so no heading is sliced at the bottom edge. If the clip
+//   would be under 800px, it extends to the next whole section below.
 // Gate: 3-4 images, each <= 512 KiB, whole PNG/JPEG, long side <= 1440, short >= 800;
 // target 300-350 KB each. Dev only. Usage: node tools/shoot.mjs <output-dir>
 import { chromium } from 'playwright';
@@ -77,12 +75,13 @@ const filteredClip = await page.evaluate(() => {
   const whole = rows.filter((r) => { const b = r.getBoundingClientRect().bottom; return b > 0 && b <= 1440; });
   if (!whole.length) return null;
   const bottom = Math.ceil(whole[whole.length - 1].getBoundingClientRect().bottom);
-  // Short side must be >= 800 (RULES baris 34). With only 10 filtered rows
-  // (MARGINAL + Risk Curators) the board ends near y=635, so extend the clip
-  // to the bottom of the next whole section below the board (#summary, moved
-  // below the board in the V8 close) instead of cutting a card mid-way.
-  const sumB = Math.ceil(document.querySelector('#summary').getBoundingClientRect().bottom);
-  return { count: whole.length, bottom: Math.max(bottom, Math.min(sumB, 1440)) };
+  // Short side must be >= 800 (RULES baris 34). With only 12 filtered rows
+  // (MARGINAL + Risk Curators) the board ends high, so extend the clip to
+  // the bottom of the first whole section below the board that reaches 800,
+  // walking down #summary, #calib, #basket, instead of cutting a card mid-way.
+  const secs = ['#summary', '#calib', '#basket', '#f5note', '#nearfarm', '#best'].map((s) => { const e = document.querySelector(s); return e ? Math.ceil(e.getBoundingClientRect().bottom) : 0; });
+  const reach = secs.filter((b) => b >= 800 && b <= 1440);
+  return { count: whole.length, bottom: Math.max(bottom, reach.length ? Math.min(...reach) : Math.min(Math.max(...secs, bottom), 1440)) };
 });
 if (!filteredClip || filteredClip.count < 10) throw new Error('3-filtered: only ' + (filteredClip ? filteredClip.count : 0) + ' whole rows fit, need at least 10');
 await page.screenshot({ path: join(shots, '3-filtered.png'), clip: { x: 0, y: 0, width: 1440, height: filteredClip.bottom + 1 } });

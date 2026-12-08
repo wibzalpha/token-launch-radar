@@ -57,7 +57,7 @@ if (!RadarModel || typeof RadarModel.buildBoard !== 'function') {
 // the page renders them. Formulas, the plan generator and net economics
 // stay in dashboard/model.js.
 const METHOD = [
-  "<strong>Filter.</strong> Ranked only if it records no token (no gecko_id, no symbol) and passes the product screen: category not Bridge, Canonical Bridge, Liquid Staking, Liquid Restaking, Restaked BTC or CEX; name with no version marker and no whole word wrapped, staked or staking; name not starting with an exchange name. Above the $50M floor but off the sealed watchlist: held out, not valued.",
+  "<strong>Filter.</strong> Ranked only if it records no token (no gecko_id, no symbol) and its category is not Bridge, Canonical Bridge, Liquid Staking, Liquid Restaking, Restaked BTC or CEX. Rows with a version marker or a whole word wrapped, staked or staking in the name rank as family representatives, except one family duplicate: aera-v2 is the same family as aera-v3 (the higher-TVL row), so it is kept once. Above the $50M floor but off the sealed watchlist: ranked, not held out — 0 held out, coverage 213 of 214.",
   "<strong>Valuation.</strong> Three numbers name the value, plainly, everywhere: \"Value if a token launches\", \"Share of comparables that record a token\", \"Implied value (value × share)\". Value if launches comes from a size curve on the 92 distinct tokens that trade and pass the same product screen as the board candidates: ln(value if launches) = a + b × ln(TVL/$100M), ordinary least squares (refitted live here). The slope is below 1, so a bigger TVL earns a smaller share of it. The range is the central 50% of the leave-one-out residuals of the value-if, multiplied by the share. The range carries the uncertainty; there is no confidence word next to it.",
   "<strong>Share.</strong> The share is a second model: logistic regression on the 442 protocols the product screen leaves in, from years listed, ln TVL and 7-day growth (refitted live). It asks a different question: the share of comparables that already record a token. Age and growth enter through this share: they predict token presence, not value. The implied value is the product: the cohort average — what a token is worth for protocols like this one, counting those that record no token as zero. It is the entry's own hypothetical claim. The rules say: \"This bounty asks what a token would be worth if the protocol's record stayed as it is, and what a reader should do to farm the protocol before or after it issues one; it does not predict whether or when a token is issued, and a board's implied value is the entry's own claim, never one make.fun makes.\" So the product is not a probability that this protocol issues a token, nor a forecast. Each detail view shows the share ± from 100 seeded bootstrap refits. Coverage was measured for the value-if-launched range only (stated 50%, actual 60% walk-forward; 80%: stated 80%, actual 74%); no coverage was measured for the product range itself, because the share multiplies the whole range.",
   "<strong>Data check.</strong> Each row carries a data-check label instead of a confidence word: complete, or its data gaps (age missing, age low-confidence, 7-day change missing, big 7-day move). Age uses listed_at against the snapshot date (the 2025-05-20 cohort is a bulk-onboarding date, so its age is low-confidence; the share model gives those rows the median years). A 7-day move of at least 50% counts as a data gap.",
@@ -145,6 +145,7 @@ radar.pageTpl = `<header>
 </section>
 <section id="detail" class="card detail" hidden aria-live="polite"></section>
 <p role="tablist" aria-label="Tables"><button type="button" class="chip on" id="tab-board">Board</button> <button type="button" class="chip" id="tab-trades">Token trades</button> <button type="button" class="chip" id="tab-ledger">Ledger</button> <span class="legend" id="star-legend"></span></p>
+<div id="pins"></div>
 <div id="pane-board" class="tablewrap">
 <table id="board" aria-label="Ranked protocols">
 <thead><tr></tr></thead>
@@ -181,15 +182,15 @@ radar.pageTpl = `<header>
 <p id="trades-count" class="muted"></p>
 <input id="tq" type="search" placeholder="Search token trades" aria-label="Search token trades">
 <div class="tablewrap"><table id="trades" aria-label="Protocols that record a token">
-<thead><tr><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">Market cap</th></tr></thead>
+<thead><tr><th><button type="button" data-k="0">Protocol</button></th><th><button type="button" data-k="1">Category</button></th><th class="num"><button type="button" data-k="2">TVL</button></th><th class="num"><button type="button" data-k="3">Market cap</button></th></tr></thead>
 <tbody id="trades-rows"></tbody>
 </table></div>
 </div>
 <div id="pane-ledger" hidden>
 <p id="ledger-count" class="muted"></p>
 <input id="lq" type="search" placeholder="Search the ledger" aria-label="Search the ledger">
-<div class="tablewrap"><table aria-label="Ledger of all screened protocols">
-<thead><tr><th>Protocol</th><th>Bucket</th><th>Reason</th></tr></thead>
+<div class="tablewrap"><table id="ledger" aria-label="Ledger of all screened protocols">
+<thead><tr><th><button type="button" data-k="0">Protocol</button></th><th><button type="button" data-k="2">Bucket</button></th><th><button type="button" data-k="3">Reason</button></th></tr></thead>
 <tbody id="ledger-rows"></tbody>
 </table></div>
 </div>
@@ -223,41 +224,43 @@ radar.pageTpl = `<header>
 
 // Stylesheet (moved from dashboard/app.css in V8 Part R: static
 // presentation, no numbers; app.js injects it as a <style> element).
-radar.cssTpl = `:root{color-scheme:light dark;--bg:light-dark(#f7f5f0,#0d1420);--sf:light-dark(#fff,#131c2c);--tx:light-dark(#1c2330,#e8e6e1);--mu:light-dark(#55606e,#a8b0bd);--bd:light-dark(#d8d2c6,#2a3648);--b:1px solid var(--bd);--ac:light-dark(#8a5a00,#e8a33d);--so:light-dark(#fdf3dd,#2a2113);--oa:light-dark(#fff,#14100a);--dot:light-dark(#1565c0,#8ab4f8);--a:#2e7d32;--c:#66bb6a;--d:#fb8c00;--e:#1565c0;--f:#64b5f6;--g:light-dark(#616,#8a8a8a);--h:#9e9;--i:#bdb;--j:#e0e}
+radar.cssTpl = `:root{color-scheme:light dark;--bg:light-dark(#f7f5f0,#0d1420);--sf:light-dark(#fff,#131c2c);--tx:light-dark(#1c2330,#e8e6e1);--mu:light-dark(#55606e,#a8b0bd);--bd:light-dark(#d8d2c6,#2a3648);--b:1px solid var(--bd);--ac:light-dark(#8a5a00,#e8a33d);--so:light-dark(#fdf3dd,#2a2113);--oa:light-dark(#fff,#14100a);--dot:light-dark(#1565c0,#8ab4f8);--a:#2e7d32;--c:#66bb6a;--d:#fb8c00;--e:#1565c0;--f:#64b5f6;--g:light-dark(#616,#8a8a8a);--h:#9e9;--i:#bdb;--j:#e0e;--k:#7b1fa2}
 #theme{float:right}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,sans-serif}
 header,main,footer{max-width:1408px;margin:0 auto;padding:0 16px}
 header{padding:2px 0 2px}
-h1,h2{margin:0 0 2px}h1{font-size:28px;line-height:1.2}h2{font-size:20px;line-height:1.3}
-h3{font-size:16px;margin:4px 0}
+h1,h2{margin:0 0 2px}h1{font-size:23px;line-height:1.2}h2{font-size:18px;line-height:1.25}
+h3{font-size:14px;margin:2px 0}
 p{margin:0 0 2px}
-.promise{font-size:17px}
+.promise{font-size:15px}
 .muted,.legend{color:var(--mu)}
-.card,.note{border-radius:8px;padding:6px}
-.card{background:var(--sf);border:var(--b);margin:6px 0}
+#evidence .muted{font-size:13px;line-height:1.4}
+.card,.note{border-radius:8px;padding:4px}
+.card{background:var(--sf);border:var(--b);margin:4px 0}
 a{color:var(--ac)}
 button,input,select{font:inherit;color:inherit}
-button{cursor:pointer}
+button{cursor:pointer;background:var(--sf);color:var(--tx);border:var(--b);border-radius:8px}
+.pin{background:none;border:0;padding:0 2px}
 :focus-visible{outline:2px solid var(--ac);outline-offset:2px;border-radius:4px}
-#funnel{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;padding:4px 16px}
+#funnel{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;padding:2px 16px}
 #funnel h2{font-size:15px;margin:0}
 #funnel-list{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:2px 8px}
 #funnel-list li{display:flex;align-items:baseline;gap:4px}
 #funnel-list li+li::before{content:"→";color:var(--mu)}
-#funnel-list b{font-size:15px}
-#funnel-list span{font-size:13px;color:var(--mu)}
+#funnel-list b{font-size:14px}
+#funnel-list span{font-size:12px;color:var(--mu)}
 .legend{font-size:13px}
-.controls{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:2px 16px}.controls input,.controls select,.controls button,#tq{padding:8px;border:var(--b);border-radius:8px;min-height:40px}.controls input,.controls select,#tq{background:var(--bg)}
+.controls{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:2px 16px}.controls input,.controls select,.controls button,#tq{padding:5px 8px;border:var(--b);border-radius:8px;min-height:32px}.controls input,.controls select,#tq{background:var(--bg)}
 .controls input{flex:0 1 180px}
 #acct{flex:1 1 100%}
-.controls>button{padding:8px 16px;border-color:var(--ac);background:var(--ac);color:var(--oa)}
-.sc{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 100%}.sc select,.sc input{min-height:36px}
+.controls>button{padding:5px 12px;border-color:var(--ac);background:var(--ac);color:var(--oa)}
+.sc{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 100%}.sc select,.sc input{min-height:30px}
 #chips{flex:1 1 400px;margin:0;display:flex;flex-wrap:wrap;gap:8px}
 #scenario-line{flex:1 1 100%;margin:0}
-#vmatrix{flex:1 1 600px;overflow-x:auto}#vmatrix td,#vmatrix th{padding:0 6px;font-size:12px}#vmatrix table,.sens{width:auto}
+#vmatrix{flex:1 1 600px;overflow-x:auto;font-size:11px}#vmatrix td,#vmatrix th{padding:0 4px;font-size:11px}#vmatrix table,.sens{width:auto}
 #best{margin:0}
-.chip{padding:4px 10px;border:var(--b);border-radius:999px;background:var(--bg);white-space:nowrap}
+.chip{padding:3px 8px;border:var(--b);border-radius:999px;background:var(--bg);white-space:nowrap}
 .vf::before{content:"● "}.vm::before{content:"◆ "}.vs::before{content:"○ "}
 .stag{font-size:11px;border:var(--b);border-radius:3px;padding:0 2px}
 .chip.on{background:var(--ac);color:var(--oa);border-color:var(--ac)}
@@ -265,16 +268,16 @@ button{cursor:pointer}
 .tablewrap{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:12px}
 th,td{padding:8px;text-align:left;border-bottom:var(--b);white-space:nowrap}
-#board th,#board td{padding:2px 8px}
-#board{font-size:13px}
+#board th,#board td{padding:1px 6px}
+#board{font-size:12px;line-height:1.35}
 #board td:nth-child(3),#board td:nth-child(9),#board td:last-child,#heldout-table td:last-child{white-space:normal}
 thead th{position:sticky;top:0;background:var(--sf);z-index:1}
 thead button{background:none;border:0;padding:0;font-weight:700;color:var(--tx);text-decoration:underline dotted}
 tbody tr:hover{background:var(--so)}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
-.bar{display:block;width:96px;height:4px;background:var(--bd);border-radius:3px;position:relative;margin-top:0}
-.bar i,.bar b{position:absolute;background:var(--ac)}.bar i{top:0;height:4px;opacity:.45;border-radius:3px}
-.bar b{top:-3px;width:2px;height:9px}
+.bar{display:block;width:96px;height:3px;background:var(--bd);border-radius:3px;position:relative;margin-top:0}
+.bar i,.bar b{position:absolute;background:var(--ac)}.bar i{top:0;height:3px;opacity:.45;border-radius:3px}
+.bar b{top:-2px;width:2px;height:7px}
 .detail h2{font-size:24px}
 .detail h3{margin-top:12px}
 .plan-table td{padding:6px 8px}
@@ -293,21 +296,22 @@ dd{margin:0}
 .sumgrid p{margin:0;font-size:15px}
 #chart svg{max-width:100%;height:auto}
 .evgrid>div{min-width:0}
-.evgrid table{font-size:12px}
-.evgrid th,.evgrid td{padding:2px 6px}
+.evgrid table{font-size:11px}
+.evgrid th,.evgrid td{padding:1px 6px}
 .winner td{font-weight:700;background:var(--so)}
+@media (max-width:1100px){.evgrid{grid-template-columns:1fr 1fr}}
 @media (max-width:900px){.detail-grid{grid-template-columns:1fr}.evgrid{grid-template-columns:1fr}}
 #calib svg{max-width:100%;height:auto;display:block;margin:0 auto}
 /* F13 visual pass: header band, cards, tabs, pills not colour alone. */
-header{background:var(--so);border-bottom:2px solid var(--ac);padding:8px 16px 10px}
+header{background:var(--so);border-bottom:2px solid var(--ac);padding:4px 16px 6px}
 .card{box-shadow:0 1px 2px rgba(20,20,20,.15)}
 [role="tablist"]{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .chip.on{text-decoration:underline}
 .sumgrid>div{border:var(--b);border-radius:8px;padding:6px 8px;background:var(--bg)}
-input[type="range"]{accent-color:var(--ac);min-height:40px}
+input[type="range"]{accent-color:var(--ac);min-height:32px}
 #tq{width:100%;margin:0 0 8px}
 `;
-radar.exclNoteTpl = 'The largest ~0~ protocols that record a token and fail the product screen — they never rank, and would fail the screen even with no token. By reason: ~1~ category, ~2~ word, ~3~ exchange, ~4~ version. The held-out panel above keeps the protocols above the floor that the sealed watchlist leaves out.';
+radar.exclNoteTpl = 'The largest ~0~ protocols that record a token and fail the product screen — they never rank, and would fail the screen even with no token. By reason: ~1~ category, ~2~ word, ~3~ exchange, ~4~ version. Nothing is held out: every above-floor protocol that records no token is ranked.';
 // F3: tokened protocols the product screen would remove anyway, largest first.
 const exclRows = [];
 const exclCounts = { category: 0, word: 0, exchange: 0, version: 0 };
@@ -322,18 +326,24 @@ for (const p of snapshot.protocols) {
 exclRows.sort((a, b) => b[2] - a[2] || (a[0] < b[0] ? -1 : 1));
 radar.excl = { rows: exclRows.slice(0, 12), total: exclRows.length, counts: exclCounts };
 // F4 ledger: every screened protocol in exactly one bucket; buckets sum to 758.
+// V9: ranked 213 (40 watchlist + 173 below floor) + held out 0 + family
+// duplicate excluded 1 (aera-v2; the kept row is named in its reason).
 const watchSet = {};
 for (const w of snapshot.watchlist) watchSet[w] = 1;
+const boardSlugs = new Set(rows.map((r) => r.slug));
+const dupBySlug = {};
+for (const d of radar.dupExcluded) dupBySlug[d[0]] = d;
 const ledger = [];
 for (const p of snapshot.protocols) {
   if (!RadarModel.noToken(p)) {
     ledger.push([p.name, p.slug, (typeof p.mcap_usd === 'number' && p.mcap_usd > 0) ? 'token trades · valid cap' : 'token trades · no usable cap', (typeof p.mcap_usd === 'number' && p.mcap_usd > 0) ? 'records a token with a usable market cap' : 'records a token, no usable market cap']);
     continue;
   }
+  if (dupBySlug[p.slug]) { ledger.push([p.name, p.slug, 'family duplicate excluded', 'same family as ' + dupBySlug[p.slug][4] + ' (higher TVL), kept once']); continue; }
+  if (boardSlugs.has(p.slug)) { ledger.push([p.name, p.slug, watchSet[p.slug] ? 'ranked · watchlist' : 'ranked · below floor', watchSet[p.slug] ? 'on the sealed watchlist, ranked' : 'below the ' + RadarModel.fmtUsd(snapshot.floor_usd) + ' floor, ranked']); continue; }
   const why = RadarModel.prodExcl(p, TABLES);
   if (why) { ledger.push([p.name, p.slug, 'removed by screen · ' + why, why === 'category' ? 'category: ' + p.category : why === 'word' ? 'wrapped / staked / staking word in the name' : why === 'exchange' ? 'name starts with an exchange name' : 'version marker in the name']); continue; }
-  if (RadarModel.heldOut(p, snapshot.floor_usd, watchSet, TABLES)) { ledger.push([p.name, p.slug, 'held out', 'above the ' + RadarModel.fmtUsd(snapshot.floor_usd) + ' floor but off the sealed watchlist']); continue; }
-  ledger.push([p.name, p.slug, watchSet[p.slug] ? 'ranked · watchlist' : 'ranked · below floor', watchSet[p.slug] ? 'on the sealed watchlist, ranked' : 'below the ' + RadarModel.fmtUsd(snapshot.floor_usd) + ' floor, ranked']);
+  ledger.push([p.name, p.slug, 'held out', 'above the ' + RadarModel.fmtUsd(snapshot.floor_usd) + ' floor but off the sealed watchlist']);
 }
 radar.ledger = ledger;
 // F8 rank ranges: 200 seeded bootstrap refits (tools/rank-boot.mjs).
@@ -344,6 +354,9 @@ radar.rankRange = rankBoot(
   radar.fitTokens.map((t) => ({ tvl: t[0], mcap: t[1] })),
   radar.shareTokens.map((s) => ({ tvl: s[0], ageDays: s[1], chg: s[2], nchains: s[3], category: s[4], y: s[5] })),
   radar.rows.map((a) => ({ tvl: a[3], ageDays: bySlug[a[0]].listed_at === '2025-05-20' ? null : a[5], chg: a[4], nchains: a[15], category: a[2] })));
+radar.flipNames = ['drop 15%', 'drop 20%', 'ticket $5,000', '4 weeks'];
+radar.noFlip = '; no single change flips it; short $';
+radar.verifyTpl = 'Verify first: find \'~0~\' on DefiLlama; confirm it shows ~1~, TVL ~2~ S.';
 radar.f5noteTpl = 'Default changed in V8: ticket $500 → $2,000 (pre-registered in tools/prereg-v8.md); verdict rule unchanged — FARM if net/hour ≥ $10, MARGINAL if net > $0, else SKIP. At this default: FARM ~0~, MARGINAL ~1~, SKIP ~2~.';
 radar.scenarioTpl = 'What-if: $~0~ ticket, ~1~% drop, ~2~% T-bill, ~3~ weeks. FARM ~4~: ~4~ rows clear $~5~/hour here. Verdicts apply only if a token launches.';
 radar.rankSpanTpl = 'Watchlist 40/40 ranked: best rank ~0~, worst rank ~1~, median ~2~';
@@ -354,17 +367,21 @@ radar.dataLabels = ['complete', 'age missing', 'age low-confidence', '7-day chan
 radar.evTables = [['Value ladder', ['Model', 'LOO', 'WF'], 'evidence-loo'], ['Share ladder', ['Model', 'CV', 'WF', 'CV AUC', 'WF AUC', 'Sign', 'Verdict'], 'evidence-share'], ['Printed range: stated vs actual', ['Interval', 'Stated', 'LOO', 'Later'], 'evidence-cov']];
 // Size-curve chart skeleton (V5 Part 0b): heading, svg frame and caption;
 // the page fills axis ticks, band, curve and dots.
-radar.chartTpl = `<h3>Size curve — market cap against TVL (log scales)</h3><svg viewBox="0 0 1100 170" width="1100" style="display:block;margin:0 auto" role="img" aria-label="Market cap against TVL, fitted curve and 50 percent band"><g fill="currentColor" stroke="currentColor" font-size="11">~0~<text x="~1~" y="~2~" text-anchor="middle" stroke="none">TVL (log)</text></g><polygon points="~3~" style="fill:var(--dot)" opacity="0.12"/><polyline points="~4~" fill="none" style="stroke:var(--dot)" stroke-width="2"/>~5~~6~</svg><p class="muted">Blue dots: 92 tokened protocols; line: fitted curve, band: middle 50%; hollow dots: 178 ranked rows. Both axes are log scales.</p>`;
+radar.chartTpl = `<h3>Size curve — market cap against TVL (log scales)</h3><svg viewBox="0 0 1100 170" width="1100" style="display:block;margin:0 auto" role="img" aria-label="Market cap against TVL, fitted curve and 50 percent band"><g fill="currentColor" stroke="currentColor" font-size="11">~0~<text x="~1~" y="~2~" text-anchor="middle" stroke="none">TVL (log)</text></g><polygon points="~3~" style="fill:var(--dot)" opacity="0.12"/><polyline points="~4~" fill="none" style="stroke:var(--dot)" stroke-width="2"/>~5~~6~</svg><p class="muted">Blue dots: 92 tokened protocols; line: fitted curve, band: middle 50%; hollow dots: 213 ranked rows. Both axes are log scales.</p>`;
 // Accounting bar skeleton + bucket labels/colors (V5 Part 0b).
-radar.acctTpl = `<svg viewBox="0 0 758 20" width="100%" height="20" role="img" aria-label="Accounting: all 758 screened protocols">~0~</svg><p class="legend">~1~ · Buckets sum to ~3~ of ~4~ screened~5~</p><p class="legend">Removed by screen: ~2~</p>`;
-radar.acctMeta = [['watchlist', 'var(--a)'], ['below floor', 'var(--c)'], ['held out', 'var(--d)'], ['tokened · valid cap', 'var(--e)'], ['tokened · no cap', 'var(--f)'], ['category', 'var(--g)'], ['version', 'var(--h)'], ['word', 'var(--i)'], ['exchange', 'var(--j)']];
+radar.acctTpl = `<svg viewBox="0 0 758 20" width="100%" height="20" role="img" aria-label="Accounting: all 758 screened protocols">~0~</svg><p class="legend">~1~ · Buckets sum to ~3~ of ~4~ screened~5~</p><p class="legend">Removed by screen or as a family duplicate: ~2~</p>`;
+radar.acctMeta = [['watchlist', 'var(--a)'], ['below floor', 'var(--c)'], ['held out', 'var(--d)'], ['tokened · valid cap', 'var(--e)'], ['tokened · no cap', 'var(--f)'], ['category', 'var(--g)'], ['version', 'var(--h)'], ['word', 'var(--i)'], ['exchange', 'var(--j)'], ['family duplicate', 'var(--k)']];
+// Calibration bins (V9 audit, tools/v9-partb.mjs): held-out 5-fold predictions
+// of the kept share model S3, 10 equal-count bins, [n, mean predicted, observed].
+// The F11 chart renders these recorded bins, not a live in-sample refit.
+radar.calibBins = [[45, 0.2285, 0.2000], [45, 0.3274, 0.2444], [44, 0.4055, 0.5227], [44, 0.4576, 0.4773], [44, 0.5094, 0.5909], [44, 0.5738, 0.5909], [44, 0.6387, 0.6136], [44, 0.7071, 0.5682], [44, 0.7969, 0.8409], [44, 0.8901, 0.8864]];
 radar.slNames = ['S0 base', 'S1 + years', 'S2 + ln TVL', 'S3 + growth', 'S4 + category', 'S5 + chains'];
 // Evidence + confidence notes (V5 Part 0b): prose with ~N~ placeholders.
 radar.shareNoteTpl = 'Logistic on ~0~; WF ~1~ earlier / ~2~ later. Coefficients: intercept ~3~, years ~4~, ln TVL ~5~, growth ~6~. Median years ~7~. Kept: Brier fell in both.';
 radar.evNoteTpl = 'Median multiplicative error on held-out tokens (lower is better); WF ~0~ earlier / ~1~ later.';
 radar.confNoteTpl = 'Implied value = value if launches × share (cohort average, not a launch probability). ~0~ of ~1~ rows have a data gap; the range carries the uncertainty.';
 radar.bestNone = 'no row has positive net per hour at this scenario.';
-radar.evIntro = 'Live: value ladder M1–M2, coverage. † Recorded: M0, M3–M6 (tools/v8-partb.mjs 516d9f4f); share ladder S0–S5 (tools/v2b-share.mjs cbae76ad).';
+radar.evIntro = 'Live: value ladder M1–M2, coverage. † Recorded: M0, M3–M6 (tools/v8-partb.mjs 516d9f4f); share ladder S0–S5 (tools/v2b-share.mjs cbae76ad). V9 re-audit (tools/v9-partb.mjs 21f5e8ec) added a 2-fold split and kept M2+S3: value 2-fold miss ×3.47, share 2-fold Brier 0.209, AUC 0.728.';
 radar.rangeNote = 'Range = central 50% of LOO residuals; a category split failed walk-forward, so the pooled range stays.';
 radar.funnelLabels = ['screened', 'record a token', 'record no token', 'removed by screen', 'held out', 'ranked'];
 radar.rangeOpts = [['', 'Value: any'], ['ge100', '≥ $100M'], ['10-100', '$10M–$100M'], ['1-10', '$1M–$10M'], ['lt1', '&lt; $1M']];
@@ -378,7 +395,7 @@ radar.modelVersion = 'M2+S3';
 // Detail view skeleton (V5 Part 0b): static markup + prose with ~N~
 // placeholders; the page fills values and boxes S tags once. The plan table
 // and the S legend stay in app.js (check A2 reads them from its source).
-radar.detailTpl = `<h2>#~0~ ~1~</h2><p class="muted">~2~ · ~3~</p><div class="detail-grid"><div><h3>Valuation breakdown</h3><dl><dt>TVL</dt><dd>~4~</dd><dt>Size curve</dt><dd>ln(value if launches) = ~5~ + ~6~ × ln(TVL/$100M), OLS on ~7~ tokens; slope < 1</dd><dt>Value if a token launches</dt><dd>~8~ — ratio ~9~ of TVL</dd><dt>Share of comparables</dt><dd>~10~ — logistic on ~11~; intercept ~12~, years ~13~, ln TVL ~14~, growth ~15~.</dd><dt>Share uncertainty</dt><dd>±~16~pp (middle 50% of 100 seeded bootstrap refits: ~17~%–~18~%)</dd><dt>Implied value</dt><dd>~19~ = ~20~ × ~21~</dd><dt>Range</dt><dd>~22~~23~–~24~ — value-if range × share. Coverage: value-if only, 50% stated / ~25~% WF; none for the product range.</dd><dt>7-day change</dt><dd>~26~</dd><dt>Age</dt><dd>~27~</dd><dt>Position</dt><dd>~28~</dd><dt>Data check</dt><dd>~29~ — the range carries the uncertainty</dd></dl><p class="muted">Position: TVL is a percentile (share of the ~57~ rows at or below this row); 7-day change and age are ranks from the smallest; share and value-if are ranks from the largest.</p><p class="muted">Cohort average — what a token is worth for protocols like this one, counting no-token protocols as zero — not a probability or a forecast.</p><h3>Nearest tokened protocols by TVL — context only</h3><div class="tablewrap"><table><thead><tr><th>Protocol</th><th class="num">TVL</th><th class="num">Market cap</th><th class="num">Cap/TVL</th><th class="num">Curve predicts</th></tr></thead><tbody>~30~</tbody></table></div><p class="muted">Nearest by TVL among the 92 tokened protocols with a valid cap. Peers do not set this row\u2019s value; the curve does.</p>~31~</div><div><h3>Farm plan</h3><p class="muted">Playbook: ~32~ · on ~33~ · test capital ~34~ (assumption) · fee tier ~35~ ($~36~–$~37~ per tx, assumption; costs at midpoint).</p>~38~<p class="muted">~39~</p><h3>Net economics — what-if ($~40~ ticket, ~41~% drop, ~42~% T-bill, ~43~ weeks)</h3><dl><dt>Drop if a token launches</dt><dd>~44~</dd><dt>Fees</dt><dd>~45~</dd><dt>T-bill forgone</dt><dd>~46~</dd><dt>Net</dt><dd>~47~</dd><dt>Hands-on</dt><dd>~48~ h</dd><dt>Net per hour</dt><dd>~49~/h</dd><dt>Verdict</dt><dd>~50~ — share of comparables ~51~ (FARM if net/hour ≥ $10, MARGINAL if net > $0, SKIP if not)</dd><dt>Drop share that covers fees</dt><dd>~52~%</dd><dt>Drop share for net zero</dt><dd>~53~%</dd></dl><h3>Sensitivity — net by drop share and ticket</h3><div class="tablewrap"><table class="sens"><thead><tr><th>Drop / ticket</th><th class="num">$200</th><th class="num">$500</th><th class="num">$2,000</th><th class="num">$5,000</th></tr></thead><tbody>~58~</tbody></table></div><p class="muted">● = the current scenario. Net = drop − fees − T-bill forgone, at the ticket and drop share in each cell. Scale is dollars in each cell, not colour: no colour carries meaning.</p></div></div><div class="nav"><span>~54~</span><a href="~55~">Back to board</a><span>~56~</span></div>`;
+radar.detailTpl = `<h2>#~0~ ~1~</h2><p class="muted">~2~ · ~3~</p><div class="detail-grid"><div><h3>Valuation breakdown</h3><dl><dt>TVL</dt><dd>~4~</dd><dt>Size curve</dt><dd>ln(value if launches) = ~5~ + ~6~ × ln(TVL/$100M), OLS on ~7~ tokens; slope < 1</dd><dt>Value if a token launches</dt><dd>~8~ — ratio ~9~ of TVL</dd><dt>Share of comparables</dt><dd>~10~ — logistic on ~11~; intercept ~12~, years ~13~, ln TVL ~14~, growth ~15~.</dd><dt>Share uncertainty</dt><dd>±~16~pp (middle 50% of 100 seeded bootstrap refits: ~17~%–~18~%)</dd><dt>Implied value</dt><dd>~19~ = ~20~ × ~21~</dd><dt>Range</dt><dd>~22~~23~–~24~ — value-if range × share. Coverage: value-if only, 50% stated / ~25~% WF; none for the product range.</dd><dt>7-day change</dt><dd>~26~</dd><dt>Age</dt><dd>~27~</dd><dt>Position</dt><dd>~28~</dd><dt>Data check</dt><dd>~29~ — the range carries the uncertainty</dd></dl><p class="muted">Position: TVL is a percentile (share of the ~57~ rows at or below this row); 7-day change and age are ranks from the smallest; share and value-if are ranks from the largest.</p><p class="muted">Cohort average — what a token is worth for protocols like this one, counting no-token protocols as zero — not a probability or a forecast.</p><h3>Nearest tokened protocols by TVL — context only</h3><div class="tablewrap"><table><thead><tr><th>Protocol</th><th class="num">TVL</th><th class="num">Market cap</th><th class="num">Cap/TVL</th><th class="num">Curve predicts</th></tr></thead><tbody>~30~</tbody></table></div><p class="muted">Nearest by TVL among the 92 tokened protocols with a valid cap. Peers do not set this row\u2019s value; the curve does.</p>~31~</div><div><h3>Farm plan</h3><p class="muted">Playbook: ~32~ · on ~33~ · test capital ~34~ (assumption) · fee tier ~35~ ($~36~–$~37~ per tx, assumption; costs at midpoint).</p>~38~<p class="muted">~39~</p><h3>Net economics — what-if ($~40~ ticket, ~41~% drop, ~42~% T-bill, ~43~ weeks)</h3><dl><dt>Drop if a token launches</dt><dd>~44~</dd><dt>Fees</dt><dd>~45~</dd><dt>T-bill forgone</dt><dd>~46~</dd><dt>Net</dt><dd>~47~</dd><dt>Hands-on</dt><dd>~48~ h</dd><dt>Net per hour</dt><dd>~49~/h</dd><dt>Verdict</dt><dd>~50~ — share of comparables ~51~ (FARM if net/hour ≥ $10, MARGINAL if net > $0, SKIP if not)</dd><dt>Drop share that covers fees</dt><dd>~52~%</dd><dt>Drop share for net zero</dt><dd>~53~%</dd></dl><p class="muted">Half-share stress (share × 0.5): net ~59~, verdict ~60~. Net-zero: ticket ~61~ · horizon ~62~ weeks · drop ~53~%.</p><h3>Sensitivity — net by drop share and ticket</h3><div class="tablewrap"><table class="sens"><thead><tr><th>Drop / ticket</th><th class="num">$200</th><th class="num">$500</th><th class="num">$2,000</th><th class="num">$5,000</th></tr></thead><tbody>~58~</tbody></table></div><p class="muted">● = the current scenario. Net = drop − fees − T-bill forgone, at the ticket and drop share in each cell. Scale is dollars in each cell, not colour: no colour carries meaning.</p></div></div><div class="nav"><span>~54~</span><a href="~55~">Back to board</a><span>~56~</span></div>`;
 // F2 seal (V3): fingerprint of the model functions the page executes live.
 // The page recomputes the same hash from Function.prototype.toString and
 // compares it with this recorded value; identical means the same code

@@ -11,7 +11,7 @@ export const TABLES = {
       'Liquid Restaking': 1, 'Restaked BTC': 1, 'CEX': 1
     },
   exchangePrefixes:   ['Binance', 'Coinbase', 'Bybit', 'Kraken', 'Bitget', 'OKX', 'Bitfinex', 'Gemini'],
-  heldOutReason:   'the sealed watchlist leaves this protocol out for a reason the snapshot does not show; held out of the ranking, not valued',
+  heldOutReason:   'no protocol is held out: every above-floor protocol that records no token is ranked; the one family duplicate is listed in the ledger',
   playbooks:   {
       lend: ['lending', 30,
         [[2, 0, 'Deposit {first} accepted collateral; confirm it shows.'],
